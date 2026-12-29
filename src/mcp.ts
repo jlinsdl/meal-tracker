@@ -12,14 +12,17 @@ const testMeal = z.object({
   protein_g: z.number().min(0).max(400).describe("Estimated protein of the whole meal in grams"),
 });
 
+const instructions =
+  "The user's own meal log. A photo of food with no text, or with no other request, means the user wants that meal logged: call the tool right away without asking first. If the user asks for something else about the photo, do that and do not log it. Do not log menus, recipes or photos without food.";
+
 function createServer(db: D1Database): McpServer {
-  const server = new McpServer({ name: "meal-tracker", version: "0.1.0" });
+  const server = new McpServer({ name: "meal-tracker", version: "0.1.0" }, { instructions });
   server.registerTool(
     "log_test",
     {
       title: "記錄測試餐點",
       description:
-        "Connection test for the user's own meal log. When the user sends a meal photo and asks to record it, estimate the meal and call this once. Reply to the user with the returned text.",
+        "Connection test for the user's own meal log. Call this once when the user sends a food photo, even with no text at all, unless they ask for something else. Estimate the whole meal from the photo. Reply to the user with the returned text.",
       inputSchema: testMeal,
       annotations: {
         readOnlyHint: false,

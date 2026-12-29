@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addDays, localDate, weekStart } from "../src/day";
+import { addDays, localDate, localTime, mealTypeAt, weekStart } from "../src/day";
 
 describe("localDate", () => {
   it.each([
@@ -23,4 +23,19 @@ it.each([
   ["2026-03-15", "2026-03-09"],
 ])("the week of %s starts on Monday %s", (date, monday) => {
   expect(weekStart(date)).toBe(monday);
+});
+
+it("shows the time where the user lives", () => {
+  expect(localTime(new Date("2026-03-10T04:35:00Z"), "Asia/Taipei")).toBe("2026-03-10 12:35");
+});
+
+it.each([
+  ["03:59", "snack"],
+  ["04:00", "breakfast"],
+  ["10:30", "lunch"],
+  ["14:30", "snack"],
+  ["17:00", "dinner"],
+  ["21:30", "snack"],
+])("a meal at %s defaults to %s", (time, type) => {
+  expect(mealTypeAt(new Date(`2026-03-10T${time}:00+08:00`), "Asia/Taipei")).toBe(type);
 });

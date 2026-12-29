@@ -1,0 +1,161 @@
+import type { z } from "zod";
+import type { Caller } from "./auth";
+import { addDays, localTime, mealTypeAt } from "./day";
+import { MIN_ENTRIES_PER_WEEK } from "./rules";
+import type { mealChanges, newMeal } from "./schema";
+import { type Meal, Store } from "./store";
+
+const MAX_RANGE_DAYS = 92;
+const CLOCK_SLACK_MS = 10 * 60_000;
+
+/** A problem the caller can fix. The message is written for the agent or app that called. */
+export class ActionError extends Error {
+  constructor(
+    readonly status: 400 | 403 | 404 | 413 | 503,
+    readonly code: string,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+/** The seven things an agent or app can do. HTTP and MCP both call these. */
+export class Actions {
+  private readonly store: Store;
+
+  constructor(
+    db: D1Database,
+    private readonly caller: Caller,
+    private readonly now: () => Date = () => new Date(),
+  ) {
+    this.store = new Store(db, now);
+  }
+
+  async logMeal(input: z.output<typeof newMeal>) {
+    this.requireWrite();
+    const { timezone } = await this.settings();
+    const eatenAt = this.pastMoment(input.eaten_at) ?? this.now();
+    const { meal, created } = await this.store.logMeal(
+      {
+        ...input,
+        eaten_at: eatenAt,
+        meal_type: input.meal_type ?? mealTypeAt(eatenAt, timezone),
+        note: input.note ?? null,
+      },
+      this.caller.name,
+    );
+    return { result: created ? "created" : "already_logged", ...(await this.withDay(meal)) };
+  }
+
+  async updateMeal(id: string, input: z.output<typeof mealChanges>) {
+    this.requireWrite();
+    const { restore, eaten_at, ...fields } = input;
+    if (Object.keys(input).length === 0) {
+      throw new ActionError(400, "nothing_to_change", "Give at least one field to change.");
+    }
+    const meal = await this.store.updateMeal(id, {
+      ...fields,
+      ...(eaten_at && { eaten_at: this.pastMoment(eaten_at) }),
+      ...(restore && { deleted: false }),
+    });
+    return { result: "updated", ...(await this.withDay(this.found(meal))) };
+  }
+
+  async deleteMeal(id: string) {
+    this.requireWrite();
+    const meal = this.found(await this.store.deleteMeal(id));
+    return { result: "deleted", ...(await this.withDay(meal)) };
+  }
+
+  async logWeight(weightKg: number, date?: string) {
+    this.requireWrite();
+    const today = await this.today();
+    const day = date ?? today;
+    if (day > today) throw new ActionError(400, "date_in_future", `Today is ${today}.`);
+    await this.store.logWeight(day, weightKg, this.caller.name);
+    const { weight_entries } = await this.store.weekReview(day);
+    return {
+      result: "saved",
+      date: day,
+      weight_kg: weightKg,
+      entries_this_week: weight_entries,
+      entries_needed_for_average: MIN_ENTRIES_PER_WEEK,
+    };
+  }
+
+  async getStatus(date?: string) {
+    const { timezone } = await this.settings();
+    const { meals, ...day } = await this.store.dayStatus(date ?? (await this.today()));
+    return { ...day, meals: meals.map((meal) => present(meal, timezone)) };
+  }
+
+  async listMeals(from: string, to: string) {
+    if (from > to || addDays(from, MAX_RANGE_DAYS) <= to) {
+      throw new ActionError(400, "invalid_range", `Ask for 1 to ${MAX_RANGE_DAYS} days.`);
+    }
+    const { timezone } = await this.settings();
+    const meals = await this.store.listMeals(from, to);
+    return { from, to, meals: meals.map((meal) => present(meal, timezone)) };
+  }
+
+  async getWeek(date?: string) {
+    await this.settings();
+    return this.store.weekReview(date ?? (await this.today()));
+  }
+
+  private requireWrite() {
+    if (this.caller.scope !== "write") {
+      throw new ActionError(403, "read_only_key", "This key can only read.");
+    }
+  }
+
+  private async settings() {
+    try {
+      return await this.store.settings();
+    } catch (error) {
+      if (error instanceof Error && error.message === "settings_missing") {
+        throw new ActionError(503, "settings_missing", "Daily targets have not been set up yet.");
+      }
+      throw error;
+    }
+  }
+
+  private async today(): Promise<string> {
+    await this.settings();
+    return this.store.today();
+  }
+
+  private pastMoment(value: string | undefined): Date | undefined {
+    if (value === undefined) return undefined;
+    const moment = new Date(value);
+    if (moment.getTime() > this.now().getTime() + CLOCK_SLACK_MS) {
+      throw new ActionError(
+        400,
+        "eaten_at_in_future",
+        `eaten_at is in the future. The time now is ${this.now().toISOString()}.`,
+      );
+    }
+    return moment;
+  }
+
+  private found(meal: Meal | null): Meal {
+    if (!meal) throw new ActionError(404, "meal_not_found", "There is no meal with this id.");
+    return meal;
+  }
+
+  private async withDay(meal: Meal) {
+    const { timezone } = await this.settings();
+    const { meals, ...day } = await this.store.dayStatus(meal.local_date);
+    return { meal: present(meal, timezone), day: { ...day, meals_logged: meals.length } };
+  }
+}
+
+function present(meal: Meal, timezone: string) {
+  const { request_id, eaten_at, local_date, deleted_at, source, ...shown } = meal;
+  return {
+    ...shown,
+    date: local_date,
+    time: localTime(new Date(eaten_at), timezone),
+    deleted: deleted_at !== null,
+  };
+}

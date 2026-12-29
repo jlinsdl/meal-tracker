@@ -1,6 +1,6 @@
 import { SELF } from "cloudflare:test";
-import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
+import { READ_KEY, WRITE_KEY } from "./keys";
 
 type RpcReply = {
   result?: {
@@ -13,7 +13,7 @@ type RpcReply = {
   error?: { message: string };
 };
 
-function post(method: string, params: object, key: string | null = env.TEST_KEY) {
+function post(method: string, params: object, key: string | null) {
   const headers = new Headers({
     "Content-Type": "application/json",
     Accept: "application/json, text/event-stream",
@@ -26,75 +26,105 @@ function post(method: string, params: object, key: string | null = env.TEST_KEY)
   });
 }
 
-async function call(method: string, params: object = {}): Promise<RpcReply> {
-  const response = await post(method, params);
+async function call(method: string, params: object = {}, key = WRITE_KEY): Promise<RpcReply> {
+  const response = await post(method, params, key);
   expect(response.status).toBe(200);
   const body = await response.text();
   const event = body.match(/^data: (\{.*\})$/m);
   return JSON.parse(event?.[1] ?? body);
 }
 
-const meal = { request_id: "meal-0001", dish: "雞腿便當", kcal: 780, protein_g: 34 };
-const log = (args: object) => call("tools/call", { name: "log_test", arguments: args });
-const rows = () =>
-  env.DB.prepare("SELECT request_id, dish, kcal, protein_g FROM connection_tests").all();
+async function use(name: string, args: object) {
+  const { result } = await call("tools/call", { name, arguments: args });
+  expect(result?.isError).toBeFalsy();
+  return JSON.parse(result?.content?.[0]?.text ?? "null");
+}
 
-describe("authentication", () => {
+const toolNames = async (key: string) =>
+  (await call("tools/list", {}, key)).result?.tools?.map((tool) => tool.name).sort();
+
+const lunch = {
+  request_id: "meal-0001",
+  name: "雞腿便當",
+  kcal: 700,
+  protein_g: 30,
+  fat_g: 25,
+  carb_g: 90,
+  confidence: "medium",
+  eaten_at: "2026-03-10T12:35:00+08:00",
+};
+
+describe("access", () => {
+  it.each([null, "", "wrong"])("refuses the key %o", async (key) => {
+    const response = await post("tools/list", {}, key);
+    expect(response.status).toBe(401);
+    expect(response.headers.get("WWW-Authenticate")).toBe("Bearer");
+  });
+
   it("refuses unencrypted requests even with the right key", async () => {
     const response = await SELF.fetch("http://example.com/mcp", {
       method: "POST",
-      headers: { Authorization: `Bearer ${env.TEST_KEY}` },
+      headers: { Authorization: `Bearer ${WRITE_KEY}` },
     });
     expect(response.status).toBe(403);
-    expect(await response.json()).toEqual({ error: "https_required" });
   });
 
-  it.each([
-    ["no key", null],
-    ["a wrong key", "wrong"],
-    ["an empty key", ""],
-  ])("rejects %s", async (_name, key) => {
-    const response = await post("tools/call", { name: "log_test", arguments: meal }, key);
-    expect(response.status).toBe(401);
-    await response.body?.cancel();
-    expect((await rows()).results).toEqual([]);
+  it("offers writing tools only to a key that may write", async () => {
+    const reading = ["get_status", "get_week", "list_meals"];
+    const writing = ["delete_meal", "log_meal", "log_weight", "update_meal"];
+    expect(await toolNames(WRITE_KEY)).toEqual([...reading, ...writing].sort());
+    expect(await toolNames(READ_KEY)).toEqual(reading);
+    const refused = await call("tools/call", { name: "log_meal", arguments: lunch }, READ_KEY);
+    expect(refused.error ?? refused.result?.isError).toBeTruthy();
+    expect((await use("get_status", { date: "2026-03-10" })).meals).toEqual([]);
   });
 });
 
-describe("MCP", () => {
-  it("completes the handshake an assistant starts with", async () => {
-    const reply = await call("initialize", {
-      protocolVersion: "2025-06-18",
-      capabilities: {},
-      clientInfo: { name: "test", version: "1" },
+it("tells the assistant when to log and how to reply", async () => {
+  const { result } = await call("initialize", {
+    protocolVersion: "2025-06-18",
+    capabilities: {},
+    clientInfo: { name: "test", version: "1" },
+  });
+  expect(result?.serverInfo?.name).toBe("meal-tracker");
+  expect(result?.instructions).toContain("a photo of food with no text");
+  expect(result?.instructions).toContain("Do not suggest what to eat for the next meal");
+});
+
+describe("tools", () => {
+  it("runs a day: log, correct, delete, restore, check", async () => {
+    const { meal, day } = await use("log_meal", lunch);
+    expect(meal).toMatchObject({ meal_type: "lunch", time: "2026-03-10 12:35" });
+    expect(day.missing.kcal).toBe(1300);
+
+    expect((await use("update_meal", { id: meal.id, kcal: 800 })).day.missing.kcal).toBe(1200);
+    expect((await use("delete_meal", { id: meal.id })).day.missing.kcal).toBe(2000);
+    await use("update_meal", { id: meal.id, restore: true });
+
+    const status = await use("get_status", { date: "2026-03-10" });
+    expect(status.totals.kcal).toBe(800);
+    expect(status.meals).toHaveLength(1);
+    const list = await use("list_meals", { from: "2026-03-10", to: "2026-03-10" });
+    expect(list.meals[0].id).toBe(meal.id);
+  });
+
+  it("logs weight and reviews the week", async () => {
+    await use("log_weight", { weight_kg: 70.2, date: "2026-03-10" });
+    expect(await use("get_week", { date: "2026-03-10" })).toMatchObject({
+      weight_entries: 1,
+      trend_kg_per_week: null,
     });
-    expect(reply.result?.serverInfo?.name).toBe("meal-tracker");
-    expect(reply.result?.instructions).toContain("A photo of food with no text");
   });
 
-  it("offers only the test tool", async () => {
-    const reply = await call("tools/list");
-    expect(reply.result?.tools?.map((tool) => tool.name)).toEqual(["log_test"]);
+  it.each([
+    ["log_meal", { ...lunch, kcal: -1 }],
+    ["log_meal", { ...lunch, eaten_at: "2999-01-01T00:00:00Z" }],
+    ["update_meal", { id: "none", kcal: 1 }],
+    ["log_weight", { weight_kg: 5 }],
+  ])("%s explains a mistake instead of saving it", async (name, args) => {
+    const reply = await call("tools/call", { name, arguments: args });
+    expect(reply.result?.isError).toBe(true);
+    expect(reply.result?.content?.[0]?.text).toBeTruthy();
+    expect((await use("get_status", {})).meals).toEqual([]);
   });
-
-  it("stores a meal and reports it back", async () => {
-    const reply = await log(meal);
-    expect(reply.result?.content?.[0]?.text).toContain("雞腿便當，約 780 kcal、蛋白質 34 g");
-    expect((await rows()).results).toEqual([meal]);
-  });
-
-  it("does not store a retried meal twice", async () => {
-    await log(meal);
-    await log(meal);
-    expect((await rows()).results).toHaveLength(1);
-  });
-
-  it.each([{ kcal: -1 }, { kcal: 99999 }, { protein_g: "many" }, { dish: "" }])(
-    "refuses invalid input %o",
-    async (bad) => {
-      const reply = await log({ ...meal, ...bad });
-      expect(reply.error ?? reply.result?.isError).toBeTruthy();
-      expect((await rows()).results).toEqual([]);
-    },
-  );
 });

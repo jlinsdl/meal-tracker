@@ -1,14 +1,18 @@
 const encoder = new TextEncoder();
 
+export type Caller = { name: string; scope: "read" | "write" };
+
 export async function sha256Hex(value: string): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", encoder.encode(value));
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
-/** True only when the request carries the bearer key whose hash was configured. */
-export async function hasValidKey(request: Request, expectedHash: string): Promise<boolean> {
+/** Finds who is calling by the hash of their bearer key. Null means the key is not accepted. */
+export async function authenticate(request: Request, db: D1Database): Promise<Caller | null> {
   const key = request.headers.get("Authorization")?.match(/^Bearer (\S+)$/i)?.[1];
-  if (!key || !/^[0-9a-f]{64}$/.test(expectedHash)) return false;
-  const actual = encoder.encode(await sha256Hex(key));
-  return crypto.subtle.timingSafeEqual(actual, encoder.encode(expectedHash));
+  if (!key) return null;
+  return db
+    .prepare("SELECT name, scope FROM api_keys WHERE key_hash = ? AND disabled_at IS NULL")
+    .bind(await sha256Hex(key))
+    .first<Caller>();
 }

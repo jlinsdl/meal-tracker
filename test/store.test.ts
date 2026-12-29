@@ -1,5 +1,5 @@
 import { env } from "cloudflare:workers";
-import { beforeEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { type NewMeal, Store } from "../src/store";
 
 const store = new Store(env.DB, () => new Date("2026-03-10T13:00:00+08:00"));
@@ -20,18 +20,6 @@ const meal = (changes: Partial<NewMeal> = {}): NewMeal => ({
 });
 
 const kcalOn = async (date: string) => (await store.dayStatus(date)).totals.kcal;
-
-beforeEach(async () => {
-  await env.DB.batch([
-    env.DB.prepare("DELETE FROM meals"),
-    env.DB.prepare("DELETE FROM weights"),
-    env.DB.prepare(
-      `INSERT OR REPLACE INTO settings (id, kcal_target, protein_target_g, fat_target_g,
-         carb_target_g, start_weight_kg, start_date, goal_weight_kg, goal_date, updated_at)
-       VALUES (1, 2000, 100, 60, 250, 70, '2026-01-01', 72, '2026-06-01', '2026-01-01')`,
-    ),
-  ]);
-});
 
 describe("meals", () => {
   it("stores a meal and reports what is missing that day", async () => {

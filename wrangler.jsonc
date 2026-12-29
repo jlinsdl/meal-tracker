@@ -3,5 +3,15 @@
   "name": "meal-tracker",
   "main": "src/index.ts",
   "compatibility_date": "2026-12-01",
-  "observability": { "enabled": true }
+  "observability": { "enabled": true },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "meal-tracker",
+      "database_id": "cff0ef96-4806-4927-8ef6-c5c18834210d",
+      "migrations_dir": "migrations"
+    }
+  ],
+  // SHA-256 of the connector key. The key itself is never stored.
+  "secrets": { "required": ["CONNECTOR_KEY_HASH"] }
 }

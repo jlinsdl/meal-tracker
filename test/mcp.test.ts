@@ -8,6 +8,7 @@ type RpcReply = {
     content?: { text: string }[];
     isError?: boolean;
     serverInfo?: { name: string };
+    instructions?: string;
   };
   error?: { message: string };
 };
@@ -68,6 +69,7 @@ describe("MCP", () => {
       clientInfo: { name: "test", version: "1" },
     });
     expect(reply.result?.serverInfo?.name).toBe("meal-tracker");
+    expect(reply.result?.instructions).toContain("A photo of food with no text");
   });
 
   it("offers only the test tool", async () => {

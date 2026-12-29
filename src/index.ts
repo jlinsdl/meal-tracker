@@ -3,7 +3,11 @@ import { handleMcp } from "./mcp";
 
 export default {
   async fetch(request, env) {
-    const { pathname } = new URL(request.url);
+    const { hostname, pathname, protocol } = new URL(request.url);
+    // Keys must never travel in plain text. Local development has no certificate.
+    if (protocol !== "https:" && hostname !== "localhost" && hostname !== "127.0.0.1") {
+      return Response.json({ error: "https_required" }, { status: 403 });
+    }
     if (pathname === "/health" && request.method === "GET") {
       return Response.json({ ok: true });
     }

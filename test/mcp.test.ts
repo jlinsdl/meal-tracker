@@ -39,6 +39,15 @@ const rows = () =>
   env.DB.prepare("SELECT request_id, dish, kcal, protein_g FROM connection_tests").all();
 
 describe("authentication", () => {
+  it("refuses unencrypted requests even with the right key", async () => {
+    const response = await SELF.fetch("http://example.com/mcp", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${env.TEST_KEY}` },
+    });
+    expect(response.status).toBe(403);
+    expect(await response.json()).toEqual({ error: "https_required" });
+  });
+
   it.each([
     ["no key", null],
     ["a wrong key", "wrong"],

@@ -1,0 +1,227 @@
+import { addDays, localDate, weekStart } from "./day";
+import { compareToTargets, type Nutrients, reviewWeek, sumNutrients } from "./rules";
+
+export type MealType = "breakfast" | "lunch" | "dinner" | "snack";
+
+export type NewMeal = Nutrients & {
+  request_id: string;
+  eaten_at: Date;
+  meal_type: MealType;
+  name: string;
+  items: string[];
+  confidence: "high" | "medium" | "low";
+  note: string | null;
+};
+
+/** `deleted: false` restores a meal that was deleted by mistake. */
+export type MealChanges = Partial<Omit<NewMeal, "request_id">> & { deleted?: boolean };
+
+type MealRow = Nutrients & {
+  id: string;
+  request_id: string;
+  eaten_at: string;
+  local_date: string;
+  meal_type: MealType;
+  name: string;
+  items: string;
+  confidence: NewMeal["confidence"];
+  note: string | null;
+  source: string;
+  deleted_at: string | null;
+};
+
+type SettingsRow = {
+  kcal_target: number;
+  protein_target_g: number;
+  fat_target_g: number;
+  carb_target_g: number;
+  start_weight_kg: number;
+  start_date: string;
+  goal_weight_kg: number;
+  goal_date: string;
+  timezone: string;
+  day_start_hour: number;
+};
+
+export type Meal = Omit<MealRow, "items"> & { items: string[] };
+
+const toMeal = (row: MealRow): Meal => ({ ...row, items: JSON.parse(row.items) });
+
+export class Store {
+  constructor(
+    private readonly db: D1Database,
+    private readonly now: () => Date = () => new Date(),
+  ) {}
+
+  async settings(): Promise<SettingsRow> {
+    const row = await this.db.prepare("SELECT * FROM settings WHERE id = 1").first<SettingsRow>();
+    if (!row) throw new Error("settings_missing");
+    return row;
+  }
+
+  async today(): Promise<string> {
+    return this.dateOf(this.now());
+  }
+
+  /** Safe to retry: the same request_id never creates a second meal. */
+  async logMeal(meal: NewMeal, source: string): Promise<{ meal: Meal; created: boolean }> {
+    const now = this.now().toISOString();
+    const result = await this.db
+      .prepare(
+        `INSERT INTO meals (id, request_id, eaten_at, local_date, meal_type, name, items, kcal,
+           protein_g, fat_g, carb_g, confidence, note, source, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT (request_id) DO NOTHING`,
+      )
+      .bind(
+        crypto.randomUUID(),
+        meal.request_id,
+        meal.eaten_at.toISOString(),
+        await this.dateOf(meal.eaten_at),
+        meal.meal_type,
+        meal.name,
+        JSON.stringify(meal.items),
+        meal.kcal,
+        meal.protein_g,
+        meal.fat_g,
+        meal.carb_g,
+        meal.confidence,
+        meal.note,
+        source,
+        now,
+        now,
+      )
+      .run();
+    const row = await this.db
+      .prepare("SELECT * FROM meals WHERE request_id = ?")
+      .bind(meal.request_id)
+      .first<MealRow>();
+    if (!row) throw new Error("meal_not_saved");
+    return { meal: toMeal(row), created: result.meta.changes > 0 };
+  }
+
+  /** Returns null when the meal does not exist. */
+  async updateMeal(id: string, changes: MealChanges): Promise<Meal | null> {
+    const current = await this.db
+      .prepare("SELECT * FROM meals WHERE id = ?")
+      .bind(id)
+      .first<MealRow>();
+    if (!current) return null;
+
+    const now = this.now().toISOString();
+    const { deleted, eaten_at, items, ...rest } = changes;
+    const next: MealRow = { ...current, ...rest };
+    if (items) next.items = JSON.stringify(items);
+    if (eaten_at) {
+      next.eaten_at = eaten_at.toISOString();
+      next.local_date = await this.dateOf(eaten_at);
+    }
+    if (deleted !== undefined) next.deleted_at = deleted ? (current.deleted_at ?? now) : null;
+
+    await this.db
+      .prepare(
+        `UPDATE meals SET eaten_at = ?, local_date = ?, meal_type = ?, name = ?, items = ?,
+           kcal = ?, protein_g = ?, fat_g = ?, carb_g = ?, confidence = ?, note = ?,
+           deleted_at = ?, updated_at = ?
+         WHERE id = ?`,
+      )
+      .bind(
+        next.eaten_at,
+        next.local_date,
+        next.meal_type,
+        next.name,
+        next.items,
+        next.kcal,
+        next.protein_g,
+        next.fat_g,
+        next.carb_g,
+        next.confidence,
+        next.note,
+        next.deleted_at,
+        now,
+        id,
+      )
+      .run();
+    return toMeal(next);
+  }
+
+  /** Soft delete: the row stays and can be restored. */
+  deleteMeal(id: string): Promise<Meal | null> {
+    return this.updateMeal(id, { deleted: true });
+  }
+
+  async listMeals(from: string, to: string): Promise<Meal[]> {
+    const { results } = await this.db
+      .prepare(
+        `SELECT * FROM meals WHERE local_date BETWEEN ? AND ? AND deleted_at IS NULL
+         ORDER BY eaten_at, created_at`,
+      )
+      .bind(from, to)
+      .all<MealRow>();
+    return results.map(toMeal);
+  }
+
+  /** One weight per day: logging again on the same day replaces it. */
+  async logWeight(date: string, weightKg: number, source: string): Promise<void> {
+    await this.db
+      .prepare(
+        `INSERT INTO weights (local_date, weight_kg, source, updated_at) VALUES (?, ?, ?, ?)
+         ON CONFLICT (local_date) DO UPDATE SET weight_kg = excluded.weight_kg,
+           source = excluded.source, updated_at = excluded.updated_at`,
+      )
+      .bind(date, weightKg, source, this.now().toISOString())
+      .run();
+  }
+
+  async dayStatus(date: string) {
+    const [settings, meals] = await Promise.all([this.settings(), this.listMeals(date, date)]);
+    const targets: Nutrients = {
+      kcal: settings.kcal_target,
+      protein_g: settings.protein_target_g,
+      fat_g: settings.fat_target_g,
+      carb_g: settings.carb_target_g,
+    };
+    const totals = sumNutrients(meals);
+    return { date, meals, targets, totals, ...compareToTargets(targets, totals) };
+  }
+
+  async weekReview(date: string) {
+    const start = weekStart(date);
+    const end = addDays(start, 6);
+    const earlier = addDays(start, -14);
+    const [settings, meals, weights, earlierWeights] = await Promise.all([
+      this.settings(),
+      this.listMeals(start, end),
+      this.weights(start, end),
+      this.weights(earlier, addDays(earlier, 6)),
+    ]);
+    const byDay = Map.groupBy(meals, (meal) => meal.local_date);
+    const daysSinceStart = (Date.parse(date) - Date.parse(settings.start_date)) / 86_400_000;
+    return {
+      from: start,
+      to: end,
+      weight_entries: weights.length,
+      days_logged: byDay.size,
+      ...reviewWeek({
+        daysSinceStart,
+        kcalTarget: settings.kcal_target,
+        weights,
+        weightsTwoWeeksAgo: earlierWeights,
+        dailyKcal: [...byDay.values()].map((day) => sumNutrients(day).kcal),
+      }),
+    };
+  }
+
+  private async weights(from: string, to: string): Promise<number[]> {
+    const { results } = await this.db
+      .prepare("SELECT weight_kg FROM weights WHERE local_date BETWEEN ? AND ?")
+      .bind(from, to)
+      .all<{ weight_kg: number }>();
+    return results.map((row) => row.weight_kg);
+  }
+
+  private async dateOf(moment: Date): Promise<string> {
+    const { timezone, day_start_hour } = await this.settings();
+    return localDate(moment, timezone, day_start_hour);
+  }
+}

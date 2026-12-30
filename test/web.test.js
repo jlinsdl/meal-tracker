@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import page from "../web/index.html?raw";
+import script from "../web/app.js?raw";
+import { dish } from "../web/art.js";
 import { bodyProblem, goalProblem, suggest } from "../web/plan.js";
 import { TEXT } from "../web/text.js";
 
@@ -17,12 +18,16 @@ describe("page languages", () => {
       expect(String(text), key).not.toMatch(/\p{Script=Han}/u);
   });
 
-  it("shows the same Chinese in the page as in the list", () => {
-    const tagged = [...page.matchAll(/data-t="([^"]+)"[^>]*>([^<]*)</g)];
-    expect(tagged.length).toBeGreaterThan(60);
-    for (const [, key, text] of tagged) expect(text, key).toBe(TEXT.zh[key]);
-    for (const [, key, text] of page.matchAll(/aria-label="([^"]+)" data-t-label="([^"]+)"/g))
-      expect(TEXT.zh[text]).toBe(key);
+  it("has words for every key the page asks for", () => {
+    const used = [...script.matchAll(/\bt\(\s*"([\w.]+)"/g)].map(([, key]) => key);
+    expect(used.length).toBeGreaterThan(50);
+    for (const key of used) expect(TEXT.zh, key).toHaveProperty([key]);
+  });
+
+  it("keeps setup terms away from people", () => {
+    for (const words of Object.values(TEXT))
+      for (const [key, text] of Object.entries(words))
+        expect(String(text), key).not.toMatch(/API|MCP|Bearer|OAuth|金鑰|\btoken/i);
   });
 
   it("has words for every problem in both languages", () => {
@@ -60,6 +65,14 @@ describe("page languages", () => {
         expect(shown).toBeTruthy();
         expect(shown).not.toMatch(/undefined|NaN/);
       }
+  });
+});
+
+describe("pictures", () => {
+  it("draws every style from empty to full", () => {
+    for (const style of ["porcelain", "citrus", "dusk"])
+      for (const share of [0, 0.05, 0.5, 1])
+        expect(dish(style, share)).not.toMatch(/undefined|NaN/);
   });
 });
 

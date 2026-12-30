@@ -1,17 +1,19 @@
 import { bodyProblem, goalProblem, kcalFromNutrients, paceIsFast, suggest } from "./plan.js";
+import { TEXT } from "./text.js";
 
 const $ = (id) => document.getElementById(id);
 const DAY = 86_400_000;
 const NUTRIENTS = [
-  { key: "kcal", name: "熱量", unit: "kcal" },
-  { key: "protein", name: "蛋白質", unit: "g", foods: "豆魚蛋肉、乳品" },
-  { key: "carb", name: "碳水", unit: "g", foods: "飯麵、地瓜、水果" },
-  { key: "fat", name: "脂肪", unit: "g", foods: "堅果、酪梨、蛋" },
+  { key: "kcal", unit: "kcal" },
+  { key: "protein", unit: "g" },
+  { key: "carb", unit: "g" },
+  { key: "fat", unit: "g" },
 ];
+const MACROS = NUTRIENTS.slice(1);
 const SCREENS = ["login", "body", "goals", "connect", "today"];
-const show = (value, unit) => `${Math.round(value).toLocaleString()} ${unit}`;
+const show = (value, unit) => `${Math.round(value).toLocaleString("en-US")} ${unit}`;
 const localDate = (date) => new Intl.DateTimeFormat("sv-SE").format(date);
-const dayText = (date, options) => new Intl.DateTimeFormat("zh-TW", options).format(date);
+const dayText = (date, options) => new Intl.DateTimeFormat(t("locale"), options).format(date);
 const noon = (offset = 0) => {
   const date = new Date();
   date.setHours(12, 0, 0, 0);
@@ -19,13 +21,49 @@ const noon = (offset = 0) => {
   return date;
 };
 
+/* Language: the saved choice, else the browser's language */
+const LANGUAGE_KEY = "meal-tracker-language";
+function firstLanguage() {
+  try {
+    const saved = localStorage.getItem(LANGUAGE_KEY);
+    if (saved in TEXT) return saved;
+  } catch {
+    // Storage can be blocked. The browser's language is used instead.
+  }
+  return navigator.language.toLowerCase().startsWith("zh") ? "zh" : "en";
+}
+let language = firstLanguage();
+function t(key, ...values) {
+  const text = TEXT[language][key];
+  return typeof text === "function" ? text(...values) : text;
+}
+function applyLanguage() {
+  document.documentElement.lang = language === "zh" ? "zh-Hant-TW" : "en";
+  document.title = t("title");
+  for (const el of document.querySelectorAll("[data-t]")) el.textContent = t(el.dataset.t);
+  for (const el of document.querySelectorAll("[data-t-label]"))
+    el.setAttribute("aria-label", t(el.dataset.tLabel));
+  for (const button of document.querySelectorAll("[data-lang]"))
+    button.setAttribute("aria-pressed", String(button.dataset.lang === language));
+  $("sessions").innerHTML = Array.from(
+    { length: 8 },
+    (_, n) => `<option value="${n}">${t("body.times", n)}</option>`,
+  ).join("");
+  $("targets").innerHTML = NUTRIENTS.map(
+    ({ key, unit }) =>
+      `<div><label for="t-${key}">${t(`nutrient.${key}`)}</label><span class="unit"><input id="t-${key}" data-target="${key}" type="number" inputmode="numeric" min="0"><i>${unit}</i></span><span class="small" id="s-${key}"></span></div>`,
+  ).join("");
+  const { targets } = plan();
+  drawPlate($("login-plate"), sumMeals(SAMPLE.meals).kcal, targets.kcal);
+}
+
 // Sample person and records. The real page loads these from the service.
 const SAMPLE = {
   meals: [
     {
       time: "08:10",
-      type: "早餐",
-      name: "鮪魚蛋餅、無糖豆漿",
+      type: { zh: "早餐", en: "Breakfast" },
+      name: { zh: "鮪魚蛋餅、無糖豆漿", en: "Tuna egg crepe, unsweetened soy milk" },
       kcal: 430,
       protein: 25,
       fat: 17,
@@ -33,8 +71,8 @@ const SAMPLE = {
     },
     {
       time: "12:35",
-      type: "午餐",
-      name: "雞腿便當，飯半碗",
+      type: { zh: "午餐", en: "Lunch" },
+      name: { zh: "雞腿便當，飯半碗", en: "Chicken leg lunch box, half the rice" },
       kcal: 640,
       protein: 31,
       fat: 28,
@@ -43,8 +81,8 @@ const SAMPLE = {
   ],
   over: {
     time: "15:20",
-    type: "點心",
-    name: "炸雞排、珍珠奶茶",
+    type: { zh: "點心", en: "Snack" },
+    name: { zh: "炸雞排、珍珠奶茶", en: "Fried chicken cutlet, bubble tea" },
     kcal: 1080,
     protein: 42,
     fat: 44,
@@ -90,10 +128,12 @@ function go() {
   }
   for (const el of document.querySelectorAll("[data-step]")) el.hidden = state.onboarded;
   for (const el of document.querySelectorAll("[data-after]")) el.hidden = !state.onboarded;
-  $("body-form").querySelector(".main").textContent = state.onboarded ? "儲存" : "下一步：設定目標";
-  $("goal-form").querySelector(".main").textContent = state.onboarded
-    ? "儲存目標"
-    : "下一步：連接 Claude";
+  $("body-form").querySelector(".main").textContent = t(
+    state.onboarded ? "body.save" : "body.next",
+  );
+  $("goal-form").querySelector(".main").textContent = t(
+    state.onboarded ? "goals.save" : "goals.next",
+  );
   $("finish").hidden = state.onboarded;
   ({ body: fillBody, goals: fillGoals, connect: drawConnect, today: drawToday })[screen]?.();
 }
@@ -111,37 +151,33 @@ function toast(text) {
     $("toast").hidden = true;
   }, 2600);
 }
-function problem(id, text) {
-  $(id).textContent = text ?? "";
-  $(id).hidden = !text;
-  return Boolean(text);
+function problem(id, found) {
+  $(id).textContent = found ? t(`problem.${found.code}`, found) : "";
+  $(id).hidden = !found;
+  return Boolean(found);
 }
 
-/* Lunch box: how much of each nutrient has been eaten */
-function drawTray(el, totals, targets, caption) {
-  el.innerHTML = ["carb", "protein", "fat"]
-    .map((key) => {
-      const { name } = NUTRIENTS.find((n) => n.key === key);
-      const share = Math.min(totals[key] / targets[key], 1) * 100;
-      return `<div class="well"><div style="height:${share}%;background:var(--${key})"></div><p>${name}<b>${caption(key)}</b></p></div>`;
-    })
-    .join("");
+/* The plate: its rim fills with the calories eaten */
+const sumMeals = (meals) =>
+  Object.fromEntries(
+    NUTRIENTS.map(({ key }) => [key, meals.reduce((sum, meal) => sum + meal[key], 0)]),
+  );
+function drawPlate(el, eaten, target) {
+  const share = Math.min(eaten / target, 1) * 100;
+  el.innerHTML = `<svg viewBox="0 0 100 100" aria-hidden="true"><g fill="none" stroke="var(--glaze)" transform="rotate(-90 50 50)"><circle cx="50" cy="50" r="42" stroke-width="0.4" opacity="0.5"/>${share ? `<circle cx="50" cy="50" r="42" stroke-width="2.6" stroke-linecap="${share < 100 ? "round" : "butt"}" pathLength="100" stroke-dasharray="${share} 100"/>` : ""}</g></svg><p><span>${t("today.eaten")}</span><b>${Math.round(eaten).toLocaleString("en-US")}</b><span>${t("today.of", target)}</span></p>`;
 }
 
 /* 1. Body */
 function fillBody() {
   const { body } = state;
-  for (const id of ["height", "weight", "birth", "sessions"]) $(id).value = body[id];
+  for (const id of ["height", "weight", "birth"]) $(id).value = body[id] || "";
+  $("sessions").value = body.sessions;
   for (const name of ["sex", "activity"]) {
     for (const radio of document.getElementsByName(name))
       radio.checked = radio.value === body[name];
   }
   problem("body-error");
 }
-$("sessions").innerHTML = Array.from(
-  { length: 8 },
-  (_, n) => `<option value="${n}">${n ? `${n} 次` : "沒有運動"}</option>`,
-).join("");
 $("body-form").addEventListener("input", ({ target }) => {
   const key = target.type === "radio" ? target.name : target.id;
   state.body[key] = target.type === "radio" ? target.value : Number(target.value);
@@ -150,46 +186,39 @@ $("body-form").addEventListener("input", ({ target }) => {
 $("body-form").addEventListener("submit", (event) => {
   event.preventDefault();
   if (problem("body-error", bodyProblem(state.body, new Date().getFullYear()))) return;
-  if (state.onboarded) toast("已儲存，建議目標也重新算好了");
+  if (state.onboarded) toast(t("body.saved"));
   open("goals");
 });
 
 /* 2. Goals */
-$("targets").innerHTML = NUTRIENTS.map(
-  ({ key, name, unit }) =>
-    `<div><label for="t-${key}">${name}</label><span class="unit"><input id="t-${key}" data-target="${key}" type="number" inputmode="numeric" min="0"><i>${unit}</i></span><span class="small" id="s-${key}"></span></div>`,
-).join("");
 function fillGoals() {
-  $("goal-weight").value = state.goal.weight;
+  $("goal-weight").value = state.goal.weight || "";
   $("goal-date").value = state.goal.date;
   const { targets } = plan();
-  for (const { key } of NUTRIENTS) $(`t-${key}`).value = targets[key];
+  for (const { key } of NUTRIENTS) $(`t-${key}`).value = targets[key] || "";
   explainGoals();
 }
 function explainGoals() {
   const { body, goal } = state;
   const { resting, daily, perWeek, suggested, targets, days } = plan();
   const change = goal.weight - body.weight;
-  const verb = change > 0 ? "增加" : "減少";
-  let pace = "維持現在的體重。";
+  let pace = t("goals.hold");
   if (Math.abs(change) >= 0.1 && days > 0) {
-    pace = `${Math.round(days / 7)} 週${verb} ${Math.abs(change).toFixed(1)} kg，平均每週${verb} ${Math.abs(perWeek).toFixed(2)} kg。`;
-    if (paceIsFast(perWeek, body.weight)) pace += "這個速度偏快，建議把日期往後延。";
+    pace = t("goals.pace", Math.round(days / 7), change, perWeek);
+    if (paceIsFast(perWeek, body.weight)) pace += t("goals.fast");
   }
   $("pace").textContent = pace;
   for (const { key, unit } of NUTRIENTS) {
     $(`s-${key}`).innerHTML =
       targets[key] === suggested[key]
-        ? "建議值"
-        : `建議 ${show(suggested[key], unit)}<button type="button" data-reset="${key}">改回建議</button>`;
+        ? t("goals.isSuggested")
+        : `${t("goals.suggested", suggested[key], unit)}<button type="button" data-reset="${key}">${t("goals.reset")}</button>`;
   }
   const sum = kcalFromNutrients(targets);
   const gap = Math.abs(sum - targets.kcal);
   $("balance").hidden = gap <= 100;
-  $("balance").textContent =
-    `你設的蛋白質、脂肪、碳水加起來約 ${show(sum, "kcal")}，和熱量目標差 ${show(gap, "kcal")}。`;
-  $("how").textContent =
-    `你休息時一天約消耗 ${show(resting, "kcal")}，加上活動和運動約 ${show(daily, "kcal")}，再依體重目標調整。蛋白質依體重計算，脂肪約占熱量的四分之一，其餘是碳水。`;
+  $("balance").textContent = t("goals.balance", sum, gap);
+  $("how").textContent = t("goals.how", resting, daily);
   problem("goal-error");
 }
 $("goal-form").addEventListener("input", ({ target }) => {
@@ -216,7 +245,7 @@ $("goal-form").addEventListener("submit", (event) => {
   const { days, resting, targets } = plan();
   if (problem("goal-error", goalProblem(state.body, state.goal, days, resting, targets))) return;
   if (state.onboarded) {
-    toast("目標已更新，從今天開始使用");
+    toast(t("goals.saved"));
     open("today");
   } else open("connect");
 });
@@ -225,11 +254,9 @@ $("goal-form").addEventListener("submit", (event) => {
 function drawConnect() {
   $("key-box").hidden = !state.key;
   $("make-key").hidden = state.key;
-  $("key").textContent = state.key ? "mt_這是範例_不是真的金鑰" : "";
+  $("key").textContent = state.key ? t("connect.sampleKey") : "";
   $("simulate").hidden = state.firstMeal;
-  $("first-meal").textContent = state.firstMeal
-    ? "收到了：雞腿便當，約 640 kcal。連接完成。"
-    : "收到第一筆紀錄後，這裡會自動變成完成。";
+  $("first-meal").textContent = t(state.firstMeal ? "connect.received" : "connect.waiting");
   const items = document.querySelectorAll(".steps li");
   items[0].classList.toggle("done", state.key);
   items[3].classList.toggle("done", state.firstMeal);
@@ -248,53 +275,49 @@ $("finish").addEventListener("click", () => {
 });
 
 /* 4. Today */
+// Meal names come from the user's agent, so they are never used as markup.
+const safe = (text) => text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 function drawToday() {
   const { demo } = state;
   const { targets } = plan();
   const ready = demo !== "loading" && demo !== "error";
-  $("details").hidden = !ready;
-  $("tray").hidden = !ready;
+  for (const id of ["details", "plate", "macros"]) $(id).hidden = !ready;
   $("retry").hidden = demo !== "error";
   $("date").textContent = dayText(noon(), { month: "long", day: "numeric", weekday: "long" });
   if (!ready) {
-    $("headline").textContent = demo === "loading" ? "正在讀取今天的紀錄" : "現在連不上";
-    $("advice").textContent =
-      demo === "loading" ? "通常幾秒內就好。" : "你的紀錄都還在。請檢查網路，再試一次。";
+    $("headline").textContent = t(`today.${demo}`);
+    $("advice").textContent = t(`today.${demo}Text`);
     return;
   }
-  const meals =
-    demo === "empty" ? [] : demo === "over" ? [...SAMPLE.meals, SAMPLE.over] : SAMPLE.meals;
-  const totals = Object.fromEntries(
-    NUTRIENTS.map(({ key }) => [key, meals.reduce((sum, meal) => sum + meal[key], 0)]),
-  );
+  const meals = { empty: [], over: [...SAMPLE.meals, SAMPLE.over] }[demo] ?? SAMPLE.meals;
+  const totals = sumMeals(meals);
   const left = (key) => Math.round(targets[key] - totals[key]);
-  const status = (key, unit) =>
-    left(key) > 0
-      ? `還缺 ${show(left(key), unit)}`
-      : left(key) < 0
-        ? `超過 ${show(-left(key), unit)}`
-        : "剛好達標";
-  $("headline").textContent = `今天${status("kcal", "kcal")}`;
-  drawTray($("tray"), totals, targets, (key) => status(key, "g"));
+  const shareLeft = ({ key }) => left(key) / targets[key];
+  $("headline").textContent = t("today.headline", left("kcal"));
+  drawPlate($("plate"), totals.kcal, targets.kcal);
+  $("macros").innerHTML = MACROS.map(
+    ({ key }) =>
+      `<div><span>${t(`nutrient.${key}`)}</span><b>${t("today.left", left(key))}</b><span>${totals[key]} / ${targets[key]} g</span><i style="--share:${Math.min(totals[key] / targets[key], 1) * 100}%"></i></div>`,
+  ).join("");
 
-  const lacking = NUTRIENTS.filter((n) => n.foods && left(n.key) / targets[n.key] > 0.15)
-    .sort((a, b) => left(b.key) / targets[b.key] - left(a.key) / targets[a.key])
-    .slice(0, 2);
-  $("advice").textContent =
-    meals.length === 0
-      ? "今天還沒有紀錄。傳一張餐點照片給 Claude 就會出現在這裡。"
-      : lacking.length
-        ? `可以補充：${lacking.map((n) => `${n.name}（${n.foods}）`).join("、")}。`
-        : "三大營養素都差不多達標了。";
+  const lacking = MACROS.filter((n) => shareLeft(n) > 0.15)
+    .sort((a, b) => shareLeft(b) - shareLeft(a))
+    .slice(0, 2)
+    .map(({ key }) => ({ name: t(`nutrient.${key}`), foods: t(`foods.${key}`) }));
+  $("advice").textContent = !meals.length
+    ? t("today.none")
+    : lacking.length
+      ? t("today.advice", lacking)
+      : t("today.enough");
 
   $("meals").innerHTML = meals.length
     ? meals
         .map(
           (m) =>
-            `<li><time>${m.time}</time><span><b>${m.type}</b>　${m.name}</span><strong>${show(m.kcal, "kcal")}</strong><span class="small">蛋白質 ${m.protein} g　脂肪 ${m.fat} g　碳水 ${m.carb} g</span></li>`,
+            `<li><time>${m.time}</time><span><em>${m.type[language]}</em>${safe(m.name[language])}</span><strong>${show(m.kcal, "kcal")}</strong><span class="small">${MACROS.map(({ key }) => `${t(`nutrient.${key}`)} ${m[key]} g`).join(" · ")}</span></li>`,
         )
         .join("")
-    : "<li><span></span><span>還沒有紀錄</span></li>";
+    : `<li><span></span><span>${t("meals.none")}</span></li>`;
   drawWeek(totals, targets);
   drawWeights();
   drawReview(targets.kcal);
@@ -313,24 +336,24 @@ function drawReview(kcal) {
   const adjust = state.demo === "adjust";
   $("accept").hidden = !adjust;
   $("keep").hidden = !adjust;
-  $("accept").textContent = `改成每天 ${show(kcal + 150, "kcal")}`;
+  $("accept").textContent = t("review.accept", kcal + 150);
   $("review").textContent =
     state.demo === "empty"
-      ? "累積 3 週的體重和飲食紀錄後，這裡會出現建議。"
+      ? t("review.none")
       : adjust
-        ? "這兩週體重幾乎沒有增加，而你平均都有吃到目標。建議每天多吃 150 kcal，要不要改由你決定。"
-        : `體重每週約增加 ${trend.toFixed(2)} kg，速度剛好。熱量維持 ${show(kcal, "kcal")} 就可以。`;
+        ? t("review.adjust")
+        : t("review.steady", trend.toFixed(2), kcal);
 }
 $("accept").addEventListener("click", () => {
   state.custom.kcal = plan().targets.kcal + 150;
   state.demo = $("demo-state").value = "ready";
   drawToday();
-  toast("目標已更新");
+  toast(t("review.accepted"));
 });
 $("keep").addEventListener("click", () => {
   state.demo = $("demo-state").value = "ready";
   drawToday();
-  toast("維持原本的目標");
+  toast(t("review.kept"));
 });
 $("retry").addEventListener("click", () => {
   state.demo = "ready";
@@ -340,26 +363,26 @@ $("retry").addEventListener("click", () => {
 
 function drawWeek(totals, targets) {
   const key = state.week;
-  const { name, unit } = NUTRIENTS.find((n) => n.key === key);
+  const { unit } = NUTRIENTS.find((n) => n.key === key);
   const past = state.demo === "empty" ? [0, 0, 0, 0, 0, 0] : SAMPLE.week[key];
   const values = [...past, totals[key]];
   const top = Math.max(...values, targets[key]) * 1.15;
-  const plotted = 210 - 26;
+  const plotted = 220 - 30;
   for (const button of document.querySelectorAll("[data-week]"))
     button.setAttribute("aria-pressed", String(button.dataset.week === key));
   $("week").innerHTML = `${values
     .map((value, i) => {
       const date = noon(i - 6);
-      const label = i === 6 ? "今天" : dayText(date, { weekday: "narrow" });
-      return `<button type="button" data-day="${i}" aria-pressed="${i === state.day}" aria-label="${dayText(date, { month: "numeric", day: "numeric" })} ${name} ${show(value, unit)}"><span style="height:${(value / top) * 100}%"></span><em>${label}</em></button>`;
+      const label = i === 6 ? t("nav.today") : dayText(date, { weekday: t("weekday") });
+      return `<button type="button" data-day="${i}" aria-pressed="${i === state.day}" aria-label="${dayText(date, { month: "numeric", day: "numeric" })} ${t(`nutrient.${key}`)} ${show(value, unit)}"><span style="height:${(value / top) * 100}%"></span><em>${label}</em></button>`;
     })
     .join(
       "",
-    )}<hr style="top:${plotted * (1 - targets[key] / top)}px"><small style="top:${plotted * (1 - targets[key] / top)}px">目標 ${show(targets[key], unit)}</small>`;
+    )}<hr style="top:${plotted * (1 - targets[key] / top)}px"><small style="top:${plotted * (1 - targets[key] / top)}px">${t("week.target", targets[key], unit)}</small>`;
   const value = values[state.day];
   const gap = Math.round(targets[key] - value);
-  $("week-note").textContent =
-    `${dayText(noon(state.day - 6), { month: "numeric", day: "numeric", weekday: "short" })}：${value ? `${show(value, unit)}，${gap > 0 ? `比目標少 ${show(gap, unit)}` : gap < 0 ? `比目標多 ${show(-gap, unit)}` : "剛好達標"}` : "沒有紀錄"}`;
+  const day = dayText(noon(state.day - 6), { month: "numeric", day: "numeric", weekday: "short" });
+  $("week-note").textContent = t("week.note", day, value, gap, unit);
 }
 $("week").addEventListener("click", (event) => {
   const button = event.target.closest("[data-day]");
@@ -381,30 +404,34 @@ function drawWeights() {
   svg.toggleAttribute("hidden", empty);
   $("weight-table").parentElement.hidden = empty;
   if (empty) {
-    $("weight-note").textContent =
-      "還沒有體重紀錄。早上量完後，跟 Claude 說「今天體重 58.2」就會記下來。";
+    $("weight-note").textContent = t("weight.none");
     return;
   }
   const { weights, averages } = weeklyAverages();
   const goal = state.goal.weight;
   const width = svg.clientWidth || 320;
-  const height = 210;
+  const height = 220;
   const low = Math.min(...weights, goal) - 0.4;
   const high = Math.max(...weights, goal) + 0.4;
   const x = (i) => 8 + (i / (weights.length - 1)) * (width - 76);
   const y = (kg) => 14 + ((high - kg) / (high - low)) * (height - 44);
   const last = averages.at(-1);
   svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
-  svg.innerHTML = `<line x1="8" x2="${width - 68}" y1="${y(goal)}" y2="${y(goal)}" stroke="var(--ink)" stroke-width="2" stroke-dasharray="5 5"/>
-    <text x="${width - 62}" y="${y(goal) + 5}" fill="var(--ink)">目標 ${goal}</text>
-    ${weights.map((kg, i) => `<circle cx="${x(i)}" cy="${y(kg)}" r="4" fill="var(--bar)"><title>${kg.toFixed(1)} kg</title></circle>`).join("")}
-    <polyline points="${averages.map((a) => `${x(a.at)},${y(a.kg)}`).join(" ")}" fill="none" stroke="var(--tomato)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
-    <text x="${x(last.at) + 26}" y="${y(last.kg) + 20}" fill="var(--ink)" font-weight="700">${last.kg.toFixed(1)}</text>
-    <text x="8" y="${height - 6}" fill="var(--soft)">3 週前</text><text x="${x(11)}" y="${height - 6}" fill="var(--soft)" text-anchor="end">本週</text>`;
-  $("weight-note").textContent =
-    `本週平均 ${last.kg.toFixed(1)} kg，離目標還有 ${Math.abs(goal - last.kg).toFixed(1)} kg。點是每次量的體重，線是每週平均。`;
+  const end = width - 68;
+  const goalLabel = y(goal) + (Math.abs(y(goal) - y(last.kg)) < 18 ? -12 : 5);
+  svg.innerHTML = `<title>${t("weight.trend")}</title><line x1="8" x2="${end}" y1="${y(goal)}" y2="${y(goal)}" stroke="var(--ink)" stroke-dasharray="4 4"/>
+    <text x="${end + 8}" y="${goalLabel}" fill="var(--ink)">${t("weight.goal", goal)}</text>
+    ${weights.map((kg, i) => `<circle cx="${x(i)}" cy="${y(kg)}" r="3.5" fill="var(--cobalt-soft)"><title>${kg.toFixed(1)} kg</title></circle>`).join("")}
+    <polyline points="${averages.map((a) => `${x(a.at)},${y(a.kg)}`).join(" ")}" fill="none" stroke="var(--cobalt)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+    <text x="${end + 8}" y="${y(last.kg) + 5}" fill="var(--ink)" font-weight="500">${last.kg.toFixed(1)}</text>
+    <text x="8" y="${height - 6}" fill="var(--soft)">${t("weight.ago3")}</text><text x="${x(11)}" y="${height - 6}" fill="var(--soft)" text-anchor="end">${t("weight.ago0")}</text>`;
+  $("weight-note").textContent = t(
+    "weight.note",
+    last.kg.toFixed(1),
+    Math.abs(goal - last.kg).toFixed(1),
+  );
   $("weight-table").innerHTML =
-    `<tr><th>週</th><th>平均體重</th></tr>${averages.map((a, i) => `<tr><td>${["3 週前", "2 週前", "上週", "本週"][i]}</td><td>${a.kg.toFixed(1)} kg</td></tr>`).join("")}`;
+    `<tr><th>${t("weight.week")}</th><th>${t("weight.average")}</th></tr>${averages.map((a, i) => `<tr><td>${t(`weight.ago${3 - i}`)}</td><td>${a.kg.toFixed(1)} kg</td></tr>`).join("")}`;
 }
 const resized = new ResizeObserver(() => {
   if (!$("today").hidden && !$("details").hidden) drawWeights();
@@ -412,16 +439,28 @@ const resized = new ResizeObserver(() => {
 resized.observe($("weight-chart").parentElement);
 
 /* Shared buttons */
+document.querySelector(".language").addEventListener("click", ({ target }) => {
+  if (!target.dataset.lang) return;
+  language = target.dataset.lang;
+  try {
+    localStorage.setItem(LANGUAGE_KEY, language);
+  } catch {
+    // Storage can be blocked. The choice then lasts until the page is closed.
+  }
+  $("toast").hidden = true;
+  applyLanguage();
+  go();
+});
 document.addEventListener("click", async ({ target }) => {
   if (target.dataset.copy) {
     try {
       await navigator.clipboard.writeText($(target.dataset.copy).textContent);
-      toast("已複製");
+      toast(t("connect.copied"));
     } catch {
-      toast("無法自動複製，請長按文字複製");
+      toast(t("connect.copyFailed"));
     }
   }
-  if ("soon" in target.dataset) toast("預覽畫面不會真的執行");
+  if ("soon" in target.dataset) toast(t("preview.soon"));
 });
 $("google").addEventListener("click", () => open(state.onboarded ? "today" : "body"));
 $("restart").addEventListener("click", () => {
@@ -439,22 +478,14 @@ addEventListener("hashchange", () => {
   scrollTo(0, 0);
 });
 
-{
-  const { targets } = plan();
-  const eaten = (key) => SAMPLE.meals.reduce((sum, meal) => sum + meal[key], 0);
-  drawTray(
-    $("login-tray"),
-    { carb: eaten("carb"), protein: eaten("protein"), fat: eaten("fat") },
-    targets,
-    (key) => `還缺 ${show(targets[key] - eaten(key), "g")}`,
-  );
-}
 function start(saved) {
-  if (saved?.body) state = { ...fresh(), ...saved };
+  if (saved?.state?.body) state = { ...fresh(), ...saved.state };
+  if (saved?.language in TEXT) language = saved.language;
+  applyLanguage();
   $("demo-state").value = state.demo;
   go();
 }
 const hot = window.claude?.hot;
-hot?.snapshot?.(() => state);
+hot?.snapshot?.(() => ({ state, language }));
 if (hot?.ready) hot.ready(start);
 else start(hot?.data);

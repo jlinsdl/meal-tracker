@@ -29,26 +29,25 @@ export function suggest(body, goal, days) {
 
 export const kcalFromNutrients = ({ protein, fat, carb }) => protein * 4 + fat * 9 + carb * 4;
 
+/** Returns null, or the code of the first problem. The page turns codes into words. */
 export function bodyProblem(body, year) {
-  if (!(body.height >= 120 && body.height <= 230)) return "請填 120 到 230 之間的身高。";
-  if (!(body.weight >= 30 && body.weight <= 250)) return "請填 30 到 250 之間的體重。";
-  if (!(body.birth >= 1920 && body.birth <= year)) return "請填西元出生年，例如 1995。";
-  if (year - body.birth < 18) return "目前只開放給滿 18 歲的人使用。";
-  if (!body.sex) return "請選擇生理性別，計算時會用到。";
-  if (!body.activity) return "請選擇平常的活動量。";
+  if (!(body.height >= 120 && body.height <= 230)) return { code: "height" };
+  if (!(body.weight >= 30 && body.weight <= 250)) return { code: "weight" };
+  if (!(body.birth >= 1920 && body.birth <= year)) return { code: "birth" };
+  if (year - body.birth < 18) return { code: "age" };
+  if (!body.sex) return { code: "sex" };
+  if (!body.activity) return { code: "activity" };
   return null;
 }
 
 export function goalProblem(body, goal, days, resting, targets) {
-  if (!(goal.weight >= 30 && goal.weight <= 250)) return "請填 30 到 250 之間的目標體重。";
+  if (!(goal.weight >= 30 && goal.weight <= 250)) return { code: "goalWeight" };
   if (bmi(goal.weight, body.height) < MIN_BMI) {
-    return `以你的身高，${goal.weight} kg 過輕。目標請至少設 ${lowestHealthyWeight(body.height)} kg。`;
+    return { code: "underweight", goal: goal.weight, lowest: lowestHealthyWeight(body.height) };
   }
-  if (!(days >= 14)) return "達成日期請至少設在兩週後。";
-  if (Object.values(targets).some((value) => !(value > 0))) return "每一項攝取目標都要大於 0。";
-  if (targets.kcal < resting) {
-    return `每天 ${targets.kcal.toLocaleString()} kcal 低於你的基礎代謝 ${resting.toLocaleString()} kcal。請提高熱量，或把日期往後延。`;
-  }
+  if (!(days >= 14)) return { code: "tooSoon" };
+  if (Object.values(targets).some((value) => !(value > 0))) return { code: "zero" };
+  if (targets.kcal < resting) return { code: "lowKcal", kcal: targets.kcal, resting };
   return null;
 }
 

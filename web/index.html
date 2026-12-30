@@ -3,147 +3,149 @@
 <head>
 <meta charset="utf-8">
 <title>Meal Tracker 畫面預覽</title>
-<meta name="claude:search" content="Clickable preview of a meal and nutrition tracker web app in Traditional Chinese. A person walks through sign-in, body details, weight and nutrition targets, connecting an assistant, and a daily dashboard drawn as a lunch box whose compartments fill up. All content is sample data.">
+<meta name="claude:search" content="Clickable preview of a meal and nutrition tracker web app, in Traditional Chinese and English with a language switch. A person walks through sign-in, body details, weight and nutrition targets, connecting an assistant, and a daily dashboard. Minimal white design with a porcelain plate whose blue rim fills with the calories eaten. All content is sample data.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@500;700;800&family=Noto+Sans+TC:wght@400;500;700;900&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600&family=Noto+Sans+TC:wght@400;500&display=swap">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <aside class="preview">
-  <span>畫面預覽，內容都是假資料</span>
-  <button id="restart" type="button">從頭看一次</button>
-  <label>儀表板狀態
+  <span data-t="preview.note">畫面預覽，內容都是假資料</span>
+  <button id="restart" type="button" data-t="preview.restart">從頭看一次</button>
+  <label><span data-t="preview.state">儀表板狀態</span>
     <select id="demo-state">
-      <option value="ready">一般</option>
-      <option value="empty">還沒有紀錄</option>
-      <option value="adjust">有調整建議</option>
-      <option value="over">有項目超過</option>
-      <option value="loading">載入中</option>
-      <option value="error">連線失敗</option>
+      <option value="ready" data-t="preview.ready">一般</option>
+      <option value="empty" data-t="preview.empty">還沒有紀錄</option>
+      <option value="adjust" data-t="preview.adjust">有調整建議</option>
+      <option value="over" data-t="preview.over">有項目超過</option>
+      <option value="loading" data-t="preview.loading">載入中</option>
+      <option value="error" data-t="preview.error">連線失敗</option>
     </select>
   </label>
 </aside>
 
-<nav id="nav" hidden>
-  <a href="#today">今天</a><a href="#body">狀態</a><a href="#goals">目標</a><a href="#connect">連接</a>
-</nav>
+<header>
+  <a class="brand" href="#login">Meal Tracker</a>
+  <nav id="nav" aria-label="主選單" data-t-label="nav.label" hidden>
+    <a href="#today" data-t="nav.today">今天</a><a href="#body" data-t="nav.body">狀態</a><a href="#goals" data-t="nav.goals">目標</a><a href="#connect" data-t="nav.connect">連接</a>
+  </nav>
+  <fieldset class="language" aria-label="語言" data-t-label="nav.language"><button type="button" id="lang-zh" data-lang="zh" lang="zh-Hant-TW">中文</button><button type="button" id="lang-en" data-lang="en" lang="en">English</button></fieldset>
+</header>
 
 <main>
 <section id="login" hidden>
   <div class="band hero">
     <div class="cols">
       <div>
-        <h1>Meal Tracker</h1>
-        <p class="lead">傳一張餐點照片給你的 Claude，就會記下來，並告訴你今天還缺什麼。</p>
+        <h1 data-t="login.title">傳一張餐點照片，就知道今天還缺什麼</h1>
+        <p class="lead" data-t="login.lead">把照片傳給你的 Claude，它會估算熱量和營養、記下來，再回覆你今天的進度。</p>
         <button id="google" class="google" type="button">
-          <svg viewBox="0 0 18 18" width="18" height="18" aria-hidden="true"><path fill="#4285F4" d="M17.6 9.2c0-.6 0-1.2-.2-1.7H9v3.3h4.8a4.1 4.1 0 0 1-1.8 2.7v2.2h2.9c1.7-1.6 2.7-3.9 2.7-6.5z"/><path fill="#34A853" d="M9 18c2.4 0 4.5-.8 6-2.2l-3-2.2a5.4 5.4 0 0 1-8-2.8H1v2.3A9 9 0 0 0 9 18z"/><path fill="#FBBC05" d="M4 10.7a5.4 5.4 0 0 1 0-3.4V5H1a9 9 0 0 0 0 8z"/><path fill="#EA4335" d="M9 3.6c1.3 0 2.5.5 3.4 1.3L15 2.3A9 9 0 0 0 1 5l3 2.3A5.4 5.4 0 0 1 9 3.6z"/></svg>
-          使用 Google 登入
-        </button>
-        <p class="small">只有收到邀請的人可以登入，而且要年滿 18 歲。</p>
+          <svg viewBox="0 0 18 18" width="18" height="18" aria-hidden="true"><path fill="#4285F4" d="M17.6 9.2c0-.6 0-1.2-.2-1.7H9v3.3h4.8a4.1 4.1 0 0 1-1.8 2.7v2.2h2.9c1.7-1.6 2.7-3.9 2.7-6.5z"/><path fill="#34A853" d="M9 18c2.4 0 4.5-.8 6-2.2l-3-2.2a5.4 5.4 0 0 1-8-2.8H1v2.3A9 9 0 0 0 9 18z"/><path fill="#FBBC05" d="M4 10.7a5.4 5.4 0 0 1 0-3.4V5H1a9 9 0 0 0 0 8z"/><path fill="#EA4335" d="M9 3.6c1.3 0 2.5.5 3.4 1.3L15 2.3A9 9 0 0 0 1 5l3 2.3A5.4 5.4 0 0 1 9 3.6z"/></svg><span data-t="login.google">使用 Google 登入</span></button>
+        <p class="small" data-t="login.invite">只有收到邀請的人可以登入，而且要年滿 18 歲。</p>
       </div>
-      <div class="tray" id="login-tray"></div>
+      <figure><div class="plate" id="login-plate"></div><figcaption class="small" data-t="login.sample">範例</figcaption></figure>
     </div>
   </div>
   <div class="band">
-    <h2>我們會存什麼</h2>
+    <h2 data-t="data.title">我們會存什麼</h2>
     <dl class="facts">
-      <div><dt>會存</dt><dd>你填的身體狀態、目標、餐點估算和體重</dd></div>
-      <div><dt>不會存</dt><dd>餐點照片、Email、姓名</dd></div>
-      <div><dt>誰看得到</dt><dd>只有你，其他使用者看不到</dd></div>
-      <div><dt>不想用了</dt><dd>隨時可以匯出，或刪除全部資料</dd></div>
+      <div><dt data-t="data.kept">會存</dt><dd data-t="data.keptText">你填的身體狀態、目標、餐點估算和體重</dd></div>
+      <div><dt data-t="data.not">不會存</dt><dd data-t="data.notText">餐點照片、Email、姓名</dd></div>
+      <div><dt data-t="data.who">誰看得到</dt><dd data-t="data.whoText">只有你，其他使用者看不到</dd></div>
+      <div><dt data-t="data.leave">不想用了</dt><dd data-t="data.leaveText">隨時可以匯出，或刪除全部資料</dd></div>
     </dl>
   </div>
 </section>
 
 <section id="body" hidden>
   <div class="band narrow">
-    <p class="step" data-step>第 1 步，共 3 步</p>
-    <h1>你現在的狀態</h1>
-    <p class="lead">用來估算你一天需要多少熱量。之後隨時可以改。</p>
+    <p class="step" data-step data-t="step.1">第 1 步，共 3 步</p>
+    <h1 data-t="body.title">你現在的狀態</h1>
+    <p class="lead" data-t="body.lead">用來估算你一天需要多少熱量。之後隨時可以改。</p>
     <form id="body-form" novalidate>
       <div class="pair">
-        <label for="height">身高<span class="unit"><input id="height" type="number" inputmode="decimal" min="120" max="230" step="0.5"><i>cm</i></span></label>
-        <label for="weight">現在體重<span class="unit"><input id="weight" type="number" inputmode="decimal" min="30" max="250" step="0.1"><i>kg</i></span></label>
+        <label for="height"><span data-t="body.height">身高</span><span class="unit"><input id="height" type="number" inputmode="decimal" min="120" max="230" step="0.5"><i>cm</i></span></label>
+        <label for="weight"><span data-t="body.weight">現在體重</span><span class="unit"><input id="weight" type="number" inputmode="decimal" min="30" max="250" step="0.1"><i>kg</i></span></label>
       </div>
-      <p class="small">體重請用早上起床上完廁所、吃東西前量的數字。</p>
-      <label for="birth">出生年（西元）<input id="birth" type="number" inputmode="numeric" min="1920" step="1"></label>
-      <fieldset><legend>生理性別</legend>
+      <p class="small" data-t="body.weightHint">體重請用早上起床上完廁所、吃東西前量的數字。</p>
+      <label for="birth"><span data-t="body.birth">出生年（西元）</span><input id="birth" type="number" inputmode="numeric" min="1920" step="1"></label>
+      <fieldset><legend data-t="body.sex">生理性別</legend>
         <div class="choices two">
-          <label><input type="radio" name="sex" id="sex-f" value="female"><b>女性</b></label>
-          <label><input type="radio" name="sex" id="sex-m" value="male"><b>男性</b></label>
+          <label><input type="radio" name="sex" id="sex-f" value="female"><b data-t="body.female">女性</b></label>
+          <label><input type="radio" name="sex" id="sex-m" value="male"><b data-t="body.male">男性</b></label>
         </div>
-        <p class="small">兩者的基礎代謝公式不同，只用在計算。</p>
+        <p class="small" data-t="body.sexHint">兩者的基礎代謝公式不同，只用在計算。</p>
       </fieldset>
-      <fieldset><legend>運動以外的平常活動</legend>
+      <fieldset><legend data-t="body.activity">運動以外的平常活動</legend>
         <div class="choices">
-          <label><input type="radio" name="activity" id="act-1" value="sitting"><b>多半坐著</b><span>上課、辦公室工作</span></label>
-          <label><input type="radio" name="activity" id="act-2" value="moving"><b>常走動</b><span>店員、老師、護理</span></label>
-          <label><input type="radio" name="activity" id="act-3" value="physical"><b>體力工作</b><span>搬運、工地、農務</span></label>
+          <label><input type="radio" name="activity" id="act-1" value="sitting"><b data-t="body.sitting">多半坐著</b><span data-t="body.sittingText">上課、辦公室工作</span></label>
+          <label><input type="radio" name="activity" id="act-2" value="moving"><b data-t="body.moving">常走動</b><span data-t="body.movingText">店員、老師、護理</span></label>
+          <label><input type="radio" name="activity" id="act-3" value="physical"><b data-t="body.physical">體力工作</b><span data-t="body.physicalText">搬運、工地、農務</span></label>
         </div>
       </fieldset>
-      <label for="sessions">每週運動幾次<select id="sessions"></select></label>
+      <label for="sessions"><span data-t="body.sessions">每週運動幾次</span><select id="sessions"></select></label>
       <p class="error" id="body-error" role="alert" hidden></p>
-      <button class="main" type="submit">下一步：設定目標</button>
+      <button class="main" type="submit" data-t="body.next">下一步：設定目標</button>
     </form>
   </div>
   <div class="band narrow account" data-after>
-    <h2>我的資料</h2>
+    <h2 data-t="account.title">我的資料</h2>
     <div class="row">
-      <button type="button" data-soon>匯出全部資料</button>
-      <button type="button" data-soon>登出</button>
-      <button type="button" class="danger" data-soon>刪除帳號和資料</button>
+      <button type="button" data-soon data-t="account.export">匯出全部資料</button>
+      <button type="button" data-soon data-t="account.signOut">登出</button>
+      <button type="button" class="danger" data-soon data-t="account.delete">刪除帳號和資料</button>
     </div>
   </div>
 </section>
 
 <section id="goals" hidden>
   <div class="band narrow">
-    <p class="step" data-step>第 2 步，共 3 步</p>
-    <h1>你的目標</h1>
+    <p class="step" data-step data-t="step.2">第 2 步，共 3 步</p>
+    <h1 data-t="goals.title">你的目標</h1>
     <form id="goal-form" novalidate>
       <div class="pair">
-        <label for="goal-weight">目標體重<span class="unit"><input id="goal-weight" type="number" inputmode="decimal" min="30" max="250" step="0.1"><i>kg</i></span></label>
-        <label for="goal-date">希望達成的日期<input id="goal-date" type="date"></label>
+        <label for="goal-weight"><span data-t="goals.weight">目標體重</span><span class="unit"><input id="goal-weight" type="number" inputmode="decimal" min="30" max="250" step="0.1"><i>kg</i></span></label>
+        <label for="goal-date"><span data-t="goals.date">希望達成的日期</span><input id="goal-date" type="date"></label>
       </div>
       <p class="pace" id="pace"></p>
-      <h2>每天的攝取目標</h2>
-      <p>這是依你的狀態算出的建議，每一項都可以自己改。</p>
+      <h2 data-t="goals.daily">每天的攝取目標</h2>
+      <p data-t="goals.dailyText">這是依你的狀態算出的建議，每一項都可以自己改。</p>
       <div class="targets" id="targets"></div>
       <p class="notice" id="balance" hidden></p>
-      <details><summary>建議值怎麼算的</summary><p id="how"></p></details>
+      <details><summary data-t="goals.howTitle">建議值怎麼算的</summary><p id="how"></p></details>
       <p class="error" id="goal-error" role="alert" hidden></p>
-      <button class="main" type="submit">下一步：連接 Claude</button>
-      <p class="small">這是一般估算，不能取代醫療建議。懷孕、有慢性病或飲食失調時，請先問過醫師或營養師。</p>
+      <button class="main" type="submit" data-t="goals.next">下一步：連接 Claude</button>
+      <p class="small" data-t="goals.medical">這是一般估算，不能取代醫療建議。懷孕、有慢性病或飲食失調時，請先問過醫師或營養師。</p>
     </form>
   </div>
 </section>
 
 <section id="connect" hidden>
   <div class="band narrow">
-    <p class="step" data-step>第 3 步，共 3 步</p>
-    <h1>連接你的 Claude</h1>
-    <p class="lead">做一次就好，大約 2 分鐘。接好後，只要傳照片就會記錄。</p>
+    <p class="step" data-step data-t="step.3">第 3 步，共 3 步</p>
+    <h1 data-t="connect.title">連接你的 Claude</h1>
+    <p class="lead" data-t="connect.lead">做一次就好，大約 2 分鐘。接好後，只要傳照片就會記錄。</p>
     <ol class="steps">
-      <li><h3>產生你的金鑰</h3>
-        <p>金鑰就像密碼，只會顯示這一次。</p>
-        <button type="button" id="make-key">產生金鑰</button>
-        <div class="copy" id="key-box" hidden><code id="key"></code><button type="button" data-copy="key">複製</button></div></li>
-      <li><h3>在 Claude 新增連接器</h3>
-        <p>打開 <a href="https://claude.ai/customize/connectors">Claude 連接器頁面</a>，按 Add，再按 Add custom connector，貼上這個網址：</p>
-        <div class="copy"><code id="address">https://meal-tracker.example/mcp</code><button type="button" data-copy="address">複製</button></div>
-        <p>登入方式選 API key，傳送方式選 Authorization: Bearer，再貼上金鑰。</p></li>
-      <li><h3>告訴 Claude 你的習慣</h3>
-        <div class="copy"><code id="habit">以後我只傳食物照片、沒說別的，就直接用 Meal Tracker 記錄，不用先問我。</code><button type="button" data-copy="habit">複製</button></div></li>
-      <li><h3>傳一張餐點照片試試</h3>
-        <p id="first-meal" role="status">收到第一筆紀錄後，這裡會自動變成完成。</p>
-        <button type="button" id="simulate">模擬收到第一餐</button></li>
+      <li><h3 data-t="connect.key">產生你的金鑰</h3>
+        <p data-t="connect.keyText">金鑰就像密碼，只會顯示這一次。</p>
+        <button type="button" id="make-key" data-t="connect.makeKey">產生金鑰</button>
+        <div class="copy" id="key-box" hidden><code id="key"></code><button type="button" data-copy="key" data-t="connect.copy">複製</button></div></li>
+      <li><h3 data-t="connect.add">在 Claude 新增連接器</h3>
+        <p><span data-t="connect.open">打開 </span><a href="https://claude.ai/customize/connectors" data-t="connect.link">Claude 連接器頁面</a><span data-t="connect.openRest">，按 Add，再按 Add custom connector，貼上這個網址：</span></p>
+        <div class="copy"><code id="address">https://meal-tracker.example/mcp</code><button type="button" data-copy="address" data-t="connect.copy">複製</button></div>
+        <p data-t="connect.auth">登入方式選 API key，傳送方式選 Authorization: Bearer，再貼上金鑰。</p></li>
+      <li><h3 data-t="connect.habit">告訴 Claude 你的習慣</h3>
+        <div class="copy"><code id="habit" data-t="connect.habitText">以後我只傳食物照片、沒說別的，就直接用 Meal Tracker 記錄，不用先問我。</code><button type="button" data-copy="habit" data-t="connect.copy">複製</button></div></li>
+      <li><h3 data-t="connect.try">傳一張餐點照片試試</h3>
+        <p id="first-meal" role="status" data-t="connect.waiting">收到第一筆紀錄後，這裡會自動變成完成。</p>
+        <button type="button" id="simulate" data-t="connect.simulate">模擬收到第一餐</button></li>
     </ol>
-    <button class="main" type="button" id="finish">看今天的儀表板</button>
+    <button class="main" type="button" id="finish" data-t="connect.finish">看今天的儀表板</button>
   </div>
   <div class="band narrow account" data-after>
-    <h2>使用中的金鑰</h2>
-    <p>手機或帳號有疑慮時，停用舊的再產生一把新的。</p>
-    <div class="keyrow"><span><b>我的 Claude</b><br><span class="small">最後使用：今天 12:35</span></span><button type="button" class="danger" data-soon>停用</button></div>
+    <h2 data-t="keys.title">使用中的金鑰</h2>
+    <p data-t="keys.text">手機或帳號有疑慮時，停用舊的再產生一把新的。</p>
+    <div class="keyrow"><span><b data-t="keys.name">我的 Claude</b><br><span class="small" data-t="keys.used">最後使用：今天 12:35</span></span><button type="button" class="danger" data-soon data-t="keys.disable">停用</button></div>
   </div>
 </section>
 
@@ -152,39 +154,40 @@
     <div class="cols">
       <div>
         <p class="date" id="date"></p>
-        <h1 id="headline" aria-live="polite">今天</h1>
+        <h1 id="headline" aria-live="polite" data-t="today.title">今天</h1>
         <p class="lead" id="advice"></p>
-        <button type="button" id="retry" hidden>再試一次</button>
+        <button type="button" id="retry" hidden data-t="today.retry">再試一次</button>
+        <div class="macros" id="macros"></div>
       </div>
-      <div class="tray" id="tray"></div>
+      <div class="plate" id="plate"></div>
     </div>
   </div>
   <div id="details">
     <div class="band">
-      <h2>今天吃了什麼</h2>
+      <h2 data-t="meals.title">今天吃了什麼</h2>
       <ul class="meals" id="meals"></ul>
-      <p class="small">要修改或刪除，直接跟 Claude 說，例如「剛剛那餐飯只吃一半」。</p>
+      <p class="small" data-t="meals.edit">要修改或刪除，直接跟 Claude 說，例如「剛剛那餐飯只吃一半」。</p>
     </div>
-    <div class="band tint">
+    <div class="band charts">
       <div class="cols even">
         <div>
-          <div class="head"><h2>最近 7 天</h2>
-            <fieldset class="switch" aria-label="選擇要看的項目"><button type="button" id="show-kcal" data-week="kcal">熱量</button><button type="button" id="show-protein" data-week="protein">蛋白質</button></fieldset></div>
+          <div class="head"><h2 data-t="week.title">最近 7 天</h2>
+            <fieldset class="switch" aria-label="選擇要看的項目" data-t-label="week.choose"><button type="button" id="show-kcal" data-week="kcal" data-t="nutrient.kcal">熱量</button><button type="button" id="show-protein" data-week="protein" data-t="nutrient.protein">蛋白質</button></fieldset></div>
           <div class="week" id="week"></div>
           <p id="week-note" role="status"></p>
         </div>
         <div>
-          <h2>體重</h2>
-          <svg id="weight-chart" role="img" aria-labelledby="weight-note"><title>體重趨勢</title></svg>
+          <h2 data-t="weight.title">體重</h2>
+          <svg id="weight-chart" role="img" aria-labelledby="weight-note"><title data-t="weight.trend">體重趨勢</title></svg>
           <p id="weight-note"></p>
-          <details><summary>看每週平均</summary><table id="weight-table"></table></details>
+          <details><summary data-t="weight.table">看每週平均</summary><table id="weight-table"></table></details>
         </div>
       </div>
     </div>
-    <div class="band">
-      <h2>本週建議</h2>
+    <div class="band tint">
+      <h2 data-t="review.title">本週建議</h2>
       <p class="lead" id="review"></p>
-      <div class="row"><button type="button" class="main" id="accept">改成新的目標</button><button type="button" id="keep">先維持不變</button></div>
+      <div class="row"><button type="button" class="main" id="accept">改成新的目標</button><button type="button" id="keep" data-t="review.keep">先維持不變</button></div>
     </div>
   </div>
 </section>

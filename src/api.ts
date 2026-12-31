@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { ActionError, type Actions } from "./actions";
-import { date, mealChanges, newMeal, weight } from "./schema";
+import { date, mealChanges, newMeal, planInput, preferences, weight } from "./schema";
 
 const PREFIX = "/api/v1/";
 export const MAX_BODY_BYTES = 64 * 1024;
@@ -12,7 +12,10 @@ export async function handleApi(request: Request, actions: Actions): Promise<Res
     return await route(request, actions);
   } catch (error) {
     if (error instanceof ActionError) {
-      return Response.json({ error: error.code, message: error.message }, { status: error.status });
+      return Response.json(
+        { error: error.code, message: error.message, ...error.details },
+        { status: error.status },
+      );
     }
     if (error instanceof z.ZodError) {
       return Response.json(
@@ -52,6 +55,14 @@ async function route(request: Request, actions: Actions): Promise<Response> {
         return Response.json(
           await actions.listMeals(date.parse(query("from")), date.parse(query("to"))),
         );
+      case "GET me":
+        return Response.json(await actions.getAccount());
+      case "PATCH me":
+        return Response.json(
+          await actions.setPreferences(preferences.parse(await readJson(request))),
+        );
+      case "PUT plan":
+        return Response.json(await actions.savePlan(planInput.parse(await readJson(request))));
       case "GET weeks/:id":
         return Response.json(await actions.getWeek(date.parse(id)));
     }

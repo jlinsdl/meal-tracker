@@ -1,10 +1,11 @@
 import { SELF } from "cloudflare:test";
+import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
-import { READ_KEY, WRITE_KEY } from "./keys";
+import { OTHER_KEY, OWNER, READ_KEY, WRITE_KEY } from "./keys";
 
 type RpcReply = {
   result?: {
-    tools?: { name: string }[];
+    tools?: { name: string; title?: string }[];
     content?: { text: string }[];
     isError?: boolean;
     serverInfo?: { name: string };
@@ -89,6 +90,30 @@ it("tells the assistant when to log and how to reply", async () => {
   expect(result?.serverInfo?.name).toBe("snapeat");
   expect(result?.instructions).toContain("a photo of food with no text");
   expect(result?.instructions).toContain("Do not suggest what to eat for the next meal");
+});
+
+it("replies in the language each person chose", async () => {
+  await env.DB.prepare("UPDATE users SET language = 'en' WHERE id = ?").bind(OWNER).run();
+  const seenWith = async (key: string) => {
+    const hello = await call(
+      "initialize",
+      {
+        protocolVersion: "2025-06-18",
+        capabilities: {},
+        clientInfo: { name: "test", version: "1" },
+      },
+      key,
+    );
+    const titles = (await call("tools/list", {}, key)).result?.tools?.map((tool) => tool.title);
+    return `${hello.result?.instructions} ${titles}`;
+  };
+  const english = await seenWith(WRITE_KEY);
+  expect(english).toContain("foods in English");
+  expect(english).not.toMatch(/\p{Script=Han}|undefined/u);
+  const chinese = await seenWith(OTHER_KEY);
+  expect(chinese).toContain("foods in Traditional Chinese");
+  expect(chinese).toContain("記錄餐點");
+  expect(chinese).not.toContain("undefined");
 });
 
 describe("tools", () => {

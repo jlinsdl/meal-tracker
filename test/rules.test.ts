@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { compareToTargets, reviewWeek, sumNutrients } from "../src/rules";
+import { compareToTargets, directionOf, reviewWeek, sumNutrients } from "../src/rules";
 
 const targets = { kcal: 2000, protein_g: 100, fat_g: 60, carb_g: 250 };
 
@@ -28,6 +28,8 @@ describe("reviewWeek", () => {
   const review = (now: number, input: Partial<Parameters<typeof reviewWeek>[0]> = {}) =>
     reviewWeek({
       daysSinceStart: 30,
+      direction: "gain",
+      restingKcal: 1500,
       kcalTarget: 2000,
       weights: [now, now, now],
       weightsTwoWeeksAgo: [70, 70, 70],
@@ -75,5 +77,46 @@ describe("reviewWeek", () => {
   it("gives no advice in the first three weeks", () => {
     expect(review(70, { daysSinceStart: 20 }).advice).toEqual({ kind: "too_early" });
     expect(review(70, { daysSinceStart: 21 }).advice.kind).toBe("raise_target");
+  });
+
+  describe("when losing weight", () => {
+    const losing = (now: number, input = {}) => review(now, { direction: "lose", ...input }).advice;
+
+    it.each([69.8, 69])("keeps the target at a good pace (%s kg)", (weight) => {
+      expect(losing(weight)).toEqual({ kind: "keep" });
+    });
+    it("raises the target when weight drops too fast, whatever was eaten", () => {
+      const raise = { kind: "raise_target", kcal_target: 2150 };
+      expect(losing(68.8)).toEqual(raise);
+      expect(losing(68.8, { dailyKcal: [] })).toEqual(raise);
+    });
+    it("lowers the target only if it was followed", () => {
+      expect(losing(70)).toEqual({ kind: "lower_target", kcal_target: 1850 });
+      expect(losing(70, { dailyKcal: [2200, 2200, 2200] })).toEqual({ kind: "eat_to_target" });
+      expect(losing(70, { dailyKcal: [2000] })).toEqual({ kind: "not_enough_data" });
+    });
+    it("never goes below resting energy", () => {
+      expect(losing(70, { restingKcal: 1850 }).kind).toBe("lower_target");
+      expect(losing(70, { restingKcal: 1851 })).toEqual({ kind: "at_safe_minimum" });
+    });
+  });
+
+  it("corrects drift either way when holding weight", () => {
+    const holding = (now: number) => review(now, { direction: "hold" }).advice.kind;
+    expect([69.6, 69.7, 70, 70.3, 70.4].map(holding)).toEqual([
+      "raise_target",
+      "keep",
+      "keep",
+      "keep",
+      "lower_target",
+    ]);
+  });
+
+  it("tells the direction from the goal", () => {
+    expect([directionOf(70, 72), directionOf(70, 70.05), directionOf(70, 65)]).toEqual([
+      "gain",
+      "hold",
+      "lose",
+    ]);
   });
 });

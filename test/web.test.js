@@ -44,6 +44,7 @@ describe("page languages", () => {
       goalProblem(body, { weight: 61 }, 3, resting, targets),
       goalProblem(body, { weight: 61 }, 180, resting, { ...targets, fat: 0 }),
       goalProblem(body, { weight: 61 }, 180, resting, { ...targets, kcal: 1000 }),
+      goalProblem(body, { weight: 61 }, 180, resting, { ...targets, kcal: 6010 }),
     ];
     expect(found.map(({ code }) => code)).toEqual([
       "height",
@@ -57,6 +58,7 @@ describe("page languages", () => {
       "tooSoon",
       "zero",
       "lowKcal",
+      "highKcal",
     ]);
     for (const problem of found)
       for (const words of [TEXT.zh, TEXT.en]) {

@@ -1,8 +1,9 @@
 import type { z } from "zod";
+import { Account, PlanProblem } from "./account";
 import type { Caller } from "./auth";
 import { addDays, localTime, mealTypeAt } from "./day";
 import { MIN_ENTRIES_PER_WEEK } from "./rules";
-import type { mealChanges, newMeal } from "./schema";
+import type { mealChanges, newMeal, planInput, preferences } from "./schema";
 import { type Meal, Store } from "./store";
 
 const MAX_RANGE_DAYS = 92;
@@ -11,17 +12,19 @@ const CLOCK_SLACK_MS = 10 * 60_000;
 /** A problem the caller can fix. The message is written for the agent or app that called. */
 export class ActionError extends Error {
   constructor(
-    readonly status: 400 | 403 | 404 | 413 | 503,
+    readonly status: 400 | 403 | 404 | 413 | 422 | 503,
     readonly code: string,
     message: string,
+    readonly details: object = {},
   ) {
     super(message);
   }
 }
 
-/** The seven things an agent or app can do. HTTP and MCP both call these. */
+/** What an agent or app can do. MCP offers the meal log; HTTP also offers the account and plan. */
 export class Actions {
   private readonly store: Store;
+  private readonly account: Account;
 
   constructor(
     db: D1Database,
@@ -29,6 +32,7 @@ export class Actions {
     private readonly now: () => Date = () => new Date(),
   ) {
     this.store = new Store(db, caller.userId, now);
+    this.account = new Account(db, caller.userId, now);
   }
 
   async logMeal(input: z.output<typeof newMeal>) {
@@ -101,6 +105,26 @@ export class Actions {
   async getWeek(date?: string) {
     await this.settings();
     return this.store.weekReview(date ?? (await this.today()));
+  }
+
+  getAccount() {
+    return this.account.read();
+  }
+
+  async setPreferences(input: z.output<typeof preferences>) {
+    this.requireWrite();
+    return this.account.setPreferences(input);
+  }
+
+  async savePlan(input: z.output<typeof planInput>) {
+    this.requireWrite();
+    try {
+      return await this.account.savePlan(input);
+    } catch (error) {
+      if (!(error instanceof PlanProblem)) throw error;
+      const { problem } = error;
+      throw new ActionError(422, "plan_problem", `Not saved: ${problem.code}.`, { problem });
+    }
   }
 
   private requireWrite() {

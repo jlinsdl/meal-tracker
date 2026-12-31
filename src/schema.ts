@@ -4,11 +4,16 @@ const kcal = z.number().min(0).max(5000).describe("Energy of the whole portion e
 const protein_g = z.number().min(0).max(400).describe("Protein in grams");
 const fat_g = z.number().min(0).max(400).describe("Fat in grams");
 const carb_g = z.number().min(0).max(800).describe("Carbohydrate in grams");
-const name = z.string().trim().min(1).max(100).describe("Short name in Traditional Chinese");
+const name = z
+  .string()
+  .trim()
+  .min(1)
+  .max(100)
+  .describe("Short name, in the language of your replies");
 const items = z
   .array(z.string().trim().min(1).max(60))
   .max(20)
-  .describe("Foods seen, with portion, in Traditional Chinese, such as 白飯 1 碗");
+  .describe("Foods seen, with portion, in the language of your replies, such as 白飯 1 碗");
 const confidence = z
   .enum(["high", "medium", "low"])
   .describe(
@@ -57,4 +62,38 @@ export const mealChanges = z.strictObject({
 
 export const weight = z.strictObject({
   weight_kg: z.number().min(30).max(250).describe("Body weight in kg"),
+});
+
+export const preferences = z.strictObject({
+  language: z.enum(["zh", "en"]).optional(),
+  look: z.enum(["porcelain", "citrus", "dusk"]).optional(),
+});
+
+const timezone = z
+  .string()
+  .max(60)
+  .refine((name) => {
+    try {
+      return Boolean(new Intl.DateTimeFormat("en", { timeZone: name }));
+    } catch {
+      return false;
+    }
+  }, "Unknown time zone");
+
+/** Ranges and safety limits are checked in web/plan.js, which can explain what is wrong. */
+export const planInput = z.strictObject({
+  height_cm: z.number(),
+  weight_kg: z.number(),
+  birth_year: z.int(),
+  sex: z.enum(["female", "male"]),
+  activity: z.enum(["sitting", "moving", "physical"]),
+  sessions: z.int().min(0).max(7),
+  goal_weight_kg: z.number(),
+  goal_date: date,
+  timezone: timezone.optional(),
+  /** Only the targets the person set themselves. The rest are worked out. */
+  targets: z
+    .strictObject({ kcal: z.int(), protein_g: z.int(), fat_g: z.int(), carb_g: z.int() })
+    .partial()
+    .optional(),
 });

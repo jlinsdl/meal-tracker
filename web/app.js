@@ -1,5 +1,12 @@
 import { dish, googleMark, icon, lunchBox } from "./art.js";
-import { bodyProblem, goalProblem, kcalFromNutrients, paceIsFast, suggest } from "./plan.js";
+import {
+  bodyProblem,
+  goalProblem,
+  isUnbalanced,
+  kcalFromNutrients,
+  paceIsFast,
+  suggest,
+} from "./plan.js";
 import { TEXT } from "./text.js";
 
 const $ = (id) => document.getElementById(id);
@@ -211,8 +218,7 @@ function pace() {
 }
 function balance() {
   const { targets } = plan();
-  const sum = kcalFromNutrients(targets);
-  return Math.abs(sum - targets.kcal) > 100 ? t("plan.balance", sum) : "";
+  return isUnbalanced(targets) ? t("plan.balance", kcalFromNutrients(targets)) : "";
 }
 // Which problems belong to which question.
 function findProblem(screen) {

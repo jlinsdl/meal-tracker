@@ -1,11 +1,13 @@
-// Suggested daily targets. Pure functions with no page access, so the service can use the same rules.
+// Suggested daily targets and safety limits. The page uses these for instant feedback, and the
+// service runs the same rules again before it saves anything.
 const KCAL_PER_KG = 7700;
 const ACTIVITY = { sitting: 1.4, moving: 1.6, physical: 1.8 };
 const MIN_BMI = 18.5;
+const MAX_KCAL = 6000;
 const round = (value, step) => Math.round(value / step) * step;
 
 /** Mifflin-St Jeor resting energy, in kcal per day. */
-const restingKcal = ({ weight, height, age, sex }) =>
+export const restingKcal = ({ weight, height, age, sex }) =>
   10 * weight + 6.25 * height - 5 * age + (sex === "male" ? 5 : -161);
 
 const bmi = (weight, height) => weight / (height / 100) ** 2;
@@ -29,6 +31,9 @@ export function suggest(body, goal, days) {
 
 export const kcalFromNutrients = ({ protein, fat, carb }) => protein * 4 + fat * 9 + carb * 4;
 
+/** True when protein, fat and carbs add up to something quite different from the kcal target. */
+export const isUnbalanced = (targets) => Math.abs(kcalFromNutrients(targets) - targets.kcal) > 100;
+
 /** Returns null, or the code of the first problem. The page turns codes into words. */
 export function bodyProblem(body, year) {
   if (!(body.height >= 120 && body.height <= 230)) return { code: "height" };
@@ -46,8 +51,9 @@ export function goalProblem(body, goal, days, resting, targets) {
     return { code: "underweight", goal: goal.weight, lowest: lowestHealthyWeight(body.height) };
   }
   if (!(days >= 14)) return { code: "tooSoon" };
-  if (Object.values(targets).some((value) => !(value > 0))) return { code: "zero" };
   if (targets.kcal < resting) return { code: "lowKcal", kcal: targets.kcal, resting };
+  if (Object.values(targets).some((value) => !(value > 0))) return { code: "zero" };
+  if (targets.kcal > MAX_KCAL) return { code: "highKcal" };
   return null;
 }
 

@@ -154,6 +154,7 @@ const zh = {
   "problem.underweight": ({ lowest }) => `這個體重對你來說太輕了，最低建議 ${lowest} kg。`,
   "problem.tooSoon": "至少給自己兩週的時間。",
   "problem.zero": "每一項都要大於 0。",
+  "problem.highKcal": "這樣一天吃太多了，把日期延後，或把熱量調低。",
   "problem.lowKcal": ({ resting }) =>
     `這樣會吃太少，每天至少要 ${number(resting)} kcal。試試把時間拉長。`,
 };
@@ -323,6 +324,7 @@ const en = {
     `That is too light for you. We suggest at least ${lowest} kg.`,
   "problem.tooSoon": "Give yourself at least two weeks.",
   "problem.zero": "Every amount must be above 0.",
+  "problem.highKcal": "That is too much to eat in a day. Choose a later date or fewer calories.",
   "problem.lowKcal": ({ resting }) =>
     `That is too little food. You need at least ${number(resting)} kcal a day. Try giving it more time.`,
 };

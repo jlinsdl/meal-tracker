@@ -88,9 +88,9 @@ describe("keeping people apart", () => {
     const queriesIn = (source: string) => [
       ...source.matchAll(/[`"]\s*((?:SELECT|INSERT|UPDATE|DELETE)\b[^`"]*)[`"]/g),
     ];
-    expect([queriesIn(store).length, queriesIn(account).length]).toEqual([11, 10]);
+    expect([queriesIn(store).length, queriesIn(account).length]).toEqual([15, 10]);
     for (const [, query] of [...queriesIn(store), ...queriesIn(account)]) {
-      expect(query).toMatch(/user_id|\busers\b.* WHERE id = \?/);
+      expect(query).toMatch(/user_id|\busers\b.* WHERE id = \?/s);
     }
   });
 
@@ -106,10 +106,13 @@ describe("keeping people apart", () => {
     await send(WRITE_KEY, "POST", "meals", lunch);
     await send(OTHER_KEY, "POST", "meals", lunch);
     await send(OTHER_KEY, "PUT", `weights/${DATE}`, { weight_kg: 55 });
+    await send(OTHER_KEY, "PUT", `days/${DATE}`, { complete: true });
     await env.DB.prepare("DELETE FROM users WHERE id = ?").bind(OTHER).run();
-    for (const table of ["settings", "targets", "meals", "weights", "api_keys"]) {
+    for (const table of ["settings", "targets", "meals", "weights", "api_keys", "days"]) {
       const { results } = await env.DB.prepare(`SELECT DISTINCT user_id FROM ${table}`).all();
-      expect(results, table).toEqual(table === "weights" ? [] : [{ user_id: OWNER }]);
+      expect(results, table).toEqual(
+        ["weights", "days"].includes(table) ? [] : [{ user_id: OWNER }],
+      );
     }
   });
 });

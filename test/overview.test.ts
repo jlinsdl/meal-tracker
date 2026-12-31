@@ -29,6 +29,8 @@ const eat = (eatenAt: string, kcal: number, name = "便當", userId = OWNER) =>
       fat_g: 20,
       carb_g: 80,
       confidence: "medium",
+      vegetables: null,
+      fruit: null,
       note: null,
     },
     "duet",
@@ -36,6 +38,10 @@ const eat = (eatenAt: string, kcal: number, name = "便當", userId = OWNER) =>
 const weigh = async (rows: Record<string, number>) => {
   for (const [day, kg] of Object.entries(rows)) await store().logWeight(day, kg, "duet");
 };
+
+/** So that one meal a day is a whole day. */
+const eatsOnce = () =>
+  env.DB.prepare("UPDATE users SET usual_meals = '[\"lunch\"]' WHERE id = ?").bind(OWNER).run();
 
 describe("overview", () => {
   it("gives today's meals, seven days of totals and four weeks of weights", async () => {
@@ -74,6 +80,7 @@ describe("overview", () => {
   describe("advice early in the week", () => {
     // Last week was full of records and weight stood still. This week has none yet.
     const lastWeek = async () => {
+      await eatsOnce();
       await weigh({
         "2026-02-16": 70,
         "2026-02-18": 70,
@@ -106,6 +113,8 @@ describe("overview", () => {
   });
 
   it("waits after a change of kcal, but not after saving the same kcal again", async () => {
+    await eatsOnce();
+    const later = new Store(env.DB, OWNER, at("2026-03-12T09:00:00+08:00"));
     await weigh({
       "2026-02-23": 70,
       "2026-02-24": 70,
@@ -115,7 +124,7 @@ describe("overview", () => {
       "2026-03-11": 70,
     });
     for (const day of ["09", "10", "11"]) await eat(`2026-03-${day}T09:00:00+08:00`, 2000);
-    const advice = async () => (await store().weekReview("2026-03-11")).advice.kind;
+    const advice = async () => (await later.weekReview("2026-03-11")).advice.kind;
     const change = (day: string, kcal: number) =>
       env.DB.prepare("INSERT INTO targets VALUES (?, ?, ?, 100, 60, 250, 'x')")
         .bind(OWNER, day, kcal)
@@ -173,6 +182,8 @@ describe("the page", () => {
         fat_g: 0,
         carb_g: 0,
         confidence: "low",
+        vegetables: null,
+        fruit: null,
         note: null,
       },
       "duet",

@@ -1,4 +1,5 @@
 import type { z } from "zod";
+import { proteinPerMeal } from "../web/plan.js";
 import { Account, PlanProblem } from "./account";
 import type { Caller } from "./auth";
 import { addDays, localTime, mealTypeAt } from "./day";
@@ -45,11 +46,43 @@ export class Actions {
         ...input,
         eaten_at: eatenAt,
         meal_type: input.meal_type ?? mealTypeAt(eatenAt, timezone),
+        vegetables: input.vegetables ?? null,
+        fruit: input.fruit ?? null,
         note: input.note ?? null,
       },
       this.caller.name,
     );
-    return { result: created ? "created" : "already_logged", ...(await this.withDay(meal)) };
+    const saved = await this.withDay(meal);
+    const question = saved.day.meals_logged === 1 ? await this.missedYesterday(meal) : null;
+    return {
+      result: created ? "created" : "already_logged",
+      ...saved,
+      ...(question && { ask_about_yesterday: question }),
+    };
+  }
+
+  /** Asked at most once a day, with the first meal of today, and only if the person wants it. */
+  private async missedYesterday(meal: Meal) {
+    const today = await this.store.today();
+    if (meal.local_date !== today) return null;
+    const yesterday = addDays(today, -1);
+    const [{ ask_missed }, [day]] = await Promise.all([
+      this.store.habits(),
+      this.store.days(yesterday, yesterday),
+    ]);
+    if (!ask_missed || !day || day.missed.length === 0) return null;
+    return { date: yesterday, not_logged: day.missed };
+  }
+
+  async markDay(date: string, complete: boolean) {
+    this.requireWrite();
+    const today = await this.today();
+    if (date > today) throw new ActionError(400, "date_in_future", `Today is ${today}.`);
+    if ((await this.store.listMeals(date, date)).length === 0) {
+      throw new ActionError(404, "nothing_logged", "No meals were logged on this day.");
+    }
+    await this.store.markDay(date, complete);
+    return { result: "saved", date, complete };
   }
 
   async updateMeal(id: string, input: z.output<typeof mealChanges>) {
@@ -88,6 +121,29 @@ export class Actions {
     };
   }
 
+  async deleteWeight(date: string) {
+    this.requireWrite();
+    if (!(await this.store.deleteWeight(date))) {
+      throw new ActionError(404, "weight_not_found", "No weight was logged on this day.");
+    }
+    return { result: "deleted", date };
+  }
+
+  /** Everything recorded on one day, for looking back and correcting. */
+  async getDay(date: string) {
+    const [status, [day], [weighed]] = await Promise.all([
+      this.getStatus(date),
+      this.store.days(date, date),
+      this.store.weighings(date, date),
+    ]);
+    return {
+      ...status,
+      complete: day?.complete ?? false,
+      missed: day?.missed ?? [],
+      weight_kg: weighed?.weight_kg ?? null,
+    };
+  }
+
   async getStatus(date?: string) {
     const { timezone } = await this.settings();
     const { meals, ...day } = await this.store.dayStatus(date ?? (await this.today()));
@@ -115,18 +171,27 @@ export class Actions {
     const { timezone } = account.goal;
     const today = await this.store.today();
     const week = Array.from({ length: 7 }, (_, i) => addDays(today, i - 6));
-    const [meals, weights, review] = await Promise.all([
-      this.store.listMeals(addDays(today, -6), today),
+    const portion = proteinPerMeal(account.targets.protein_g, account.usual_meals);
+    const [logged, weights, review] = await Promise.all([
+      this.store.days(addDays(today, -6), today),
       this.store.weighings(addDays(today, 1 - WEIGHT_CHART_DAYS), today),
       this.latestReview(today),
     ]);
-    const byDay = Map.groupBy(meals, (meal) => meal.local_date);
+    const byDate = new Map(logged.map((day) => [day.date, day]));
     const log = {
       today,
-      meals: (byDay.get(today) ?? []).map((meal) => present(meal, timezone)),
+      meals: (byDate.get(today)?.meals ?? []).map((meal) => present(meal, timezone)),
       days: week.map((date) => {
-        const eaten = byDay.get(date) ?? [];
-        return { date, meals: eaten.length, ...sumNutrients(eaten) };
+        const day = byDate.get(date);
+        const eaten = day?.meals ?? [];
+        return {
+          date,
+          meals: eaten.length,
+          ...sumNutrients(eaten),
+          protein_meals: eaten.filter((meal) => Math.round(meal.protein_g) >= portion).length,
+          complete: day?.complete ?? false,
+          missed: day?.missed ?? [],
+        };
       }),
       weights,
       review,

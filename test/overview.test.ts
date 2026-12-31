@@ -152,7 +152,7 @@ describe("the page", () => {
     const { response, html, data } = await open(undefined, "en-US");
     expect(response.status).toBe(200);
     expect(data).toBeNull();
-    expect(html).toContain('<html lang="en" data-style="porcelain">');
+    expect(html).toContain('<html lang="en" data-style="orbit">');
   });
 
   it("carries the person's own records, language and look", async () => {

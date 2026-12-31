@@ -4,16 +4,11 @@ const point = (radius, degrees) => {
   return `${(200 + radius * Math.cos(angle)).toFixed(1)} ${(200 + radius * Math.sin(angle)).toFixed(1)}`;
 };
 
-function porcelain(share) {
+/** A plain white disc. An orange line runs around it through the day. */
+function orbit(share) {
   const done = share * 100;
-  return `<defs>
-    <linearGradient id="rim" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="#dcdfe1"/></linearGradient>
-    <linearGradient id="well" x1="1" y1="1" x2="0" y2="0"><stop stop-color="#fff"/><stop offset="1" stop-color="#e4e7e8"/></linearGradient></defs>
-    <circle cx="200" cy="200" r="190" fill="url(#rim)"/>
-    <circle cx="200" cy="200" r="184" fill="none" stroke="#1f43a5" stroke-width="1.5" opacity=".7"/>
-    <circle cx="200" cy="200" r="124" fill="url(#well)" stroke="#fff" stroke-width="2.5"/>
-    <g fill="none" stroke="#1f43a5" transform="rotate(-90 200 200)"><circle cx="200" cy="200" r="154" stroke-width="1.5" opacity=".45"/>
-    ${done ? `<circle class="draw" cx="200" cy="200" r="154" stroke-width="13" stroke-linecap="${done < 100 ? "round" : "butt"}" pathLength="100" stroke-dasharray="${done} 100" style="--done:${done}"/>` : ""}</g>`;
+  return `<circle cx="200" cy="200" r="200" fill="#fff"/><g fill="none" stroke-width="9" transform="rotate(-90 200 200)"><circle cx="200" cy="200" r="182" stroke="#e6e9f4"/>
+    ${done ? `<circle class="draw" cx="200" cy="200" r="182" stroke="#f98b50" stroke-linecap="${done < 100 ? "round" : "butt"}" pathLength="100" stroke-dasharray="${done} 100" style="--done:${done}"/>` : ""}</g>`;
 }
 
 function citrus(share) {
@@ -48,9 +43,26 @@ function dusk(share) {
     <ellipse cx="200" cy="38" rx="121" ry="13" fill="none" stroke="#fff" stroke-width="3" opacity=".55"/>`;
 }
 
-const OBJECTS = { porcelain, citrus, dusk };
+/** Where each food on the painted table ends, from left to right. */
+const FOOD_ENDS = [25, 40, 55.2, 78.6, 88.6, 100];
+/** A table that is laid, one food at a time. scripts/paint.py makes the pictures. */
+function painted(share) {
+  const count = share ? Math.max(1, Math.round(share * FOOD_ENDS.length)) : 0;
+  const end = count ? FOOD_ENDS[count - 1] : 0;
+  return `<img src="painted/table.webp" alt=""><img src="painted/food.webp" alt="" style="clip-path:inset(0 ${(100 - end).toFixed(1)}% 0 0)">`;
+}
+
+const OBJECTS = { orbit, citrus, dusk };
 export const dish = (style, share) =>
-  `<svg viewBox="0 0 400 400" aria-hidden="true">${OBJECTS[style](share)}</svg>`;
+  style === "painted"
+    ? painted(share)
+    : `<svg viewBox="0 0 400 400" aria-hidden="true">${OBJECTS[style](share)}</svg>`;
+
+/** The same, small enough to choose from. */
+export const sample = (style) =>
+  style === "orbit"
+    ? `<svg viewBox="0 0 400 400" aria-hidden="true"><path d="M205 -28A260 260 0 0 1 205 428" fill="none" stroke="#b9c4de" stroke-width="9"/><g transform="translate(-70 50) scale(.75)">${orbit(0.62)}</g>${["#16235c", "#3f6399", "#f98b50", "#e8dccf"].map((fill, i) => `<circle cx="${[268, 329, 329, 268][i]}" cy="${[40, 145, 255, 360][i]}" r="37" fill="${fill}"/>`).join("")}</svg>`
+    : dish(style, 0.62);
 
 /** A lunch box from above, standing in for the photo a person sends. */
 export const lunchBox = `<svg viewBox="0 0 320 214" aria-hidden="true"><rect width="320" height="214" fill="#b98a5e"/><path d="M0 60H320M0 132H320" stroke="#a87a50" stroke-width="3"/>
@@ -64,6 +76,16 @@ export const lunchBox = `<svg viewBox="0 0 320 214" aria-hidden="true"><rect wid
 const ICONS = {
   today: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4.5"/>',
   progress: '<path d="M3 17l6-6 4 4 8-9"/><path d="M15 6h6v6"/>',
+  protein: '<path d="M12 3c-3.9 0-7 6-7 10.5a7 7 0 0 0 14 0C19 9 15.9 3 12 3z"/>',
+  carb: '<path d="M3 12h18c0 4-2.5 7-6 8H9c-3.5-1-6-4-6-8z"/><path d="M6 12c0-3.5 2.5-6 6-6s6 2.5 6 6"/>',
+  fat: '<path d="M12 3c4 4.8 6.2 8 6.2 11.3a6.2 6.2 0 0 1-12.4 0C5.8 11 8 7.8 12 3z"/>',
+  vegetables: '<path d="M5 19C3.5 10 9.5 4 20 4c0 10.5-6 16.5-15 15z"/><path d="M5 19l8.5-8.5"/>',
+  fruit:
+    '<path d="M12 8.5C9.5 6.5 5 7.5 5 12.5 5 16.5 7.7 20.5 10 20.5c.9 0 1.2-.5 2-.5s1.1.5 2 .5c2.3 0 5-4 5-8 0-5-4.5-6-7-4z"/><path d="M12 8c0-2.2 1-3.9 3-5"/>',
+  kcal: '<path d="M12 3c1 3.5 5.5 5.5 5.5 11a5.5 5.5 0 0 1-11 0c0-2.3 1.2-3.8 2.3-5 .5 1.5 1.2 2.2 2.2 2.5C10.5 8.5 10.7 5.5 12 3z"/>',
+  week: '<rect x="4" y="5.5" width="16" height="15" rx="3"/><path d="M4 10.5h16M8.5 3v4M15.5 3v4"/>',
+  late: '<path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z"/>',
+  steady: '<circle cx="12" cy="12" r="9"/><path d="M8 12.2l2.8 2.8L16 9.5"/>',
   insights: '<path d="M5 20v-7M12 20V4M19 20V9"/>',
   me: '<circle cx="12" cy="8" r="4"/><path d="M4 21c1-5 4-7 8-7s7 2 8 7"/>',
   sitting: '<path d="M6 3v11h11v7M6 14v7M6 10h9"/>',

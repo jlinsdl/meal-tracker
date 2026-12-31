@@ -1,4 +1,5 @@
 // The page about habits over a longer time. The service does the sums; this finds words and shapes.
+import { icon } from "./art.js";
 import { asDate, byName, safe, show, UNITS, whole } from "./format.js";
 
 export const RANGES = [30, 91, 182, 364];
@@ -31,7 +32,7 @@ export function insightsPage(data, view, { t, dayText }) {
       ? { title: t("insights.early"), text: t("insights.earlyText", data.days_needed) }
       : { title: t("insights.fine"), text: t("insights.fineText") });
   const more = others.length
-    ? `<ul class="findings">${others.map(({ title, text }) => `<li><b>${title}</b><span>${text}</span></li>`).join("")}</ul>`
+    ? `<ul class="findings">${others.map(({ sign, title, text }) => `<li>${icon(sign)}<b>${title}</b><span>${text}</span></li>`).join("")}</ul>`
     : "";
 
   const cards = [
@@ -46,10 +47,22 @@ export function insightsPage(data, view, { t, dayText }) {
   return `${hero(top.title, top.text, more)}<section class="wrap block insights">${cards.filter(Boolean).join("")}</section>`;
 }
 
-/** The sentence for something that stands out. */
+const SIGNS = {
+  kcal: "kcal",
+  protein: "protein",
+  meal: "protein",
+  fat: "fat",
+  weekend: "week",
+  vegetables: "vegetables",
+  fruit: "fruit",
+  late: "late",
+  steady: "steady",
+};
+/** The sentence for something that stands out, and its small picture. */
 export function findingWords(finding, t) {
   const words = { ...finding, meal: finding.meal && t(`meal.${finding.meal}`) };
   return {
+    sign: SIGNS[finding.kind.split("_")[0]],
     title: t(`finding.${finding.kind}`, words),
     text: t(`finding.${finding.kind}Text`, words),
   };

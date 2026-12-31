@@ -1,4 +1,4 @@
-import { dish, googleMark, icon, lunchBox } from "./art.js";
+import { dish, googleMark, icon, lunchBox, sample } from "./art.js";
 import { asDate, byName, mean, safe, show, UNITS, whole } from "./format.js";
 import { choosePoint, insightsPage } from "./insights.js";
 import {
@@ -16,7 +16,7 @@ import { TEXT } from "./text.js";
 const $ = (id) => document.getElementById(id);
 const DAY = 86_400_000;
 const MACROS = ["protein", "carb", "fat"];
-const STYLES = ["porcelain", "citrus", "dusk"];
+const STYLES = ["orbit", "painted", "citrus", "dusk"];
 const SETUP = ["look", "body", "about", "activity", "workouts", "goal", "plan", "meals", "connect"];
 // The answers a plan is made from, in the order they are asked.
 const QUESTIONS = ["body", "about", "activity", "workouts", "goal"];
@@ -33,7 +33,8 @@ const START = { height: 165, weight: 60, birth: 1995, goalWeight: 60 };
 const GOOGLE_FONTS = "https://fonts.googleapis.com/css2?display=swap&family=";
 const SANS = "Hanken+Grotesk:wght@400;500;600&family=Noto+Sans+TC:wght@400;500";
 const FONTS = {
-  porcelain: [SANS],
+  orbit: ["Outfit:wght@400;500;700&family=Noto+Sans+TC:wght@400;500;700"],
+  painted: ["Patrick+Hand&family=Iansui&family=Huninn"],
   citrus: ["Nunito:wght@500;700;800", "Chiron+GoRound+TC:wght@400;500;700"],
   dusk: [SANS, "Newsreader:opsz,wght@6..72,400;6..72,500&family=Noto+Serif+TC:wght@400;500"],
 };
@@ -346,7 +347,7 @@ const path = (now, share, goalWeight, goalDay) =>
 /* Setup: one question at a time. The same screens change an answer later. */
 const questions = {
   look: () =>
-    `<h1>${t("look.title")}</h1><p class="lead">${t("look.lead")}</p><div class="picks looks">${STYLES.map((name) => `<button type="button" class="pick" id="style-${name}" data-style-name="${name}" aria-pressed="${name === style}"><span class="look ${name}">${dish(name, 0.62)}</span><b>${t(`style.${name}`)}</b></button>`).join("")}</div>`,
+    `<h1>${t("look.title")}</h1><p class="lead">${t("look.lead")}</p><div class="picks looks">${STYLES.map((name) => `<button type="button" class="pick" id="style-${name}" data-style-name="${name}" aria-pressed="${name === style}"><span class="look ${name}">${sample(name)}</span><b>${t(`style.${name}`)}</b></button>`).join("")}</div>`,
   body: () =>
     `<h1>${t("body.title")}</h1>${stepper("height", t("body.height"), draft.body.height, "cm", 1)}${stepper("weight", t("body.weight"), draft.body.weight, "kg", 0.5)}`,
   about: () =>
@@ -615,6 +616,16 @@ const sumMeals = (meals) =>
 function message(title, text, more = "") {
   return `<section class="hero message"><div class="wrap"><h1>${title}</h1><p class="lead">${text}</p>${more}</div></section>`;
 }
+/** The day's amounts on a curve around the disc, for the look that draws them there. */
+function nodes(targets, totals, meals) {
+  const amounts = MACROS.map((key) => [t(`nutrient.${key}`), key, totals[key], targets[key], " g"]);
+  for (const [food, goal] of Object.entries(PRODUCE_GOALS)) {
+    const known = !meals.length || meals.some((meal) => meal[food] !== null);
+    const count = known ? meals.filter((meal) => meal[food]).length : null;
+    amounts.push([t(`produce.${food}`), food, count, goal, ""]);
+  }
+  return `<ol class="nodes">${amounts.map(([name, sign, now, goal, unit]) => `<li style="--share:${Math.min((now ?? 0) / goal, 1) * 100}"><i>${icon(sign)}</i><p>${name}<span><b>${now === null ? "–" : whole(now)}</b> / ${goal}${unit}</span></p></li>`).join("")}</ol>`;
+}
 function todayPage() {
   const targets = savedTargets();
   const { meals } = account.log;
@@ -640,8 +651,10 @@ function todayPage() {
     );
   }
   const word = left > 0 ? "today.left" : left < 0 ? "today.over" : "today.met";
-  return `<section class="hero"><div class="wrap cols"><div class="picture"><div class="dish">${dish(style, Math.min(totals.kcal / targets.kcal, 1))}<p><span>${t(word)}</span><b>${whole(Math.abs(left))}</b><span>kcal</span></p></div><p class="eaten">${t("today.eaten", totals.kcal, targets.kcal)}</p></div>
-    <div class="words"><p class="date">${dayText(asDate(today()), { month: "long", day: "numeric", weekday: "long" })}</p><h1>${title}</h1><p class="lead">${text}</p>${macros(targets, totals)}${meals.length ? produce(meals) : ""}<a class="button main" href="https://claude.ai/new" target="_blank" rel="noopener">${t("today.log")}</a></div></div></section>
+  const isOrbit = style === "orbit";
+  const amounts = isOrbit ? "" : macros(targets, totals) + (meals.length ? produce(meals) : "");
+  return `<section class="hero today"><div class="wrap cols"><div class="picture"><div class="dish">${dish(style, Math.min(totals.kcal / targets.kcal, 1))}<p><span>${t(word)}</span><b>${whole(Math.abs(left))}</b><span>kcal</span></p></div>${isOrbit ? nodes(targets, totals, meals) : ""}<p class="eaten">${t("today.eaten", totals.kcal, targets.kcal)}</p></div>
+    <div class="words"><p class="date">${dayText(asDate(today()), { month: "long", day: "numeric", weekday: "long" })}</p><h1>${title}</h1><p class="lead">${text}</p>${amounts}<a class="button main" href="https://claude.ai/new" target="_blank" rel="noopener">${t("today.log")}</a></div></div></section>
     <section class="wrap block">${meals.length ? `<h2>${t("meals.title")}</h2>${mealList(meals)}<p class="fine">${t("meals.edit")}</p>` : ""}<p><a href="#day-${today()}">${t("day.all")}</a></p></section>`;
 }
 

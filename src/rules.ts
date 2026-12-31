@@ -22,13 +22,25 @@ export function compareToTargets(targets: Nutrients, totals: Nutrients) {
 
 export const MIN_ENTRIES_PER_WEEK = 3;
 const WARM_UP_DAYS = 21;
-const SLOW_KG_PER_WEEK = 0.1;
-const FAST_KG_PER_WEEK = 0.35;
 const NEAR_TARGET_KCAL = 100;
 const STEP_KCAL = 150;
 
+export type Direction = "gain" | "hold" | "lose";
+
+export function directionOf(startKg: number, goalKg: number): Direction {
+  if (Math.abs(goalKg - startKg) < 0.1) return "hold";
+  return goalKg > startKg ? "gain" : "lose";
+}
+
+/** The weekly change, in kg, that needs no adjustment. */
+function goodRange(direction: Direction, weightKg: number): [low: number, high: number] {
+  if (direction === "gain") return [0.1, 0.35];
+  if (direction === "hold") return [-0.15, 0.15];
+  return [-0.0075 * weightKg, -0.1];
+}
+
 export type Advice =
-  | { kind: "too_early" | "not_enough_data" | "keep" | "eat_to_target" }
+  | { kind: "too_early" | "not_enough_data" | "keep" | "eat_to_target" | "at_safe_minimum" }
   | { kind: "raise_target" | "lower_target"; kcal_target: number };
 
 function average(values: number[]): number | null {
@@ -42,7 +54,10 @@ function average(values: number[]): number | null {
  */
 export function reviewWeek(input: {
   daysSinceStart: number;
+  direction: Direction;
   kcalTarget: number;
+  /** Advice never goes below this. Null when the person has not told us about themselves. */
+  restingKcal: number | null;
   weights: number[];
   weightsTwoWeeksAgo: number[];
   /** Total per day, for days with at least one meal logged. */
@@ -60,24 +75,41 @@ export function reviewWeek(input: {
     average_weight_kg: averageWeight === null ? null : Math.round(averageWeight * 100) / 100,
     average_kcal: averageKcal === null ? null : Math.round(averageKcal),
     trend_kg_per_week: trend,
-    advice: adviseWeek(input.daysSinceStart, input.kcalTarget, trend, averageKcal),
+    advice: adviseWeek(input, averageWeight, trend, averageKcal),
   };
 }
 
 function adviseWeek(
-  daysSinceStart: number,
-  kcalTarget: number,
+  input: {
+    daysSinceStart: number;
+    direction: Direction;
+    kcalTarget: number;
+    restingKcal: number | null;
+  },
+  averageWeight: number | null,
   trend: number | null,
   averageKcal: number | null,
 ): Advice {
-  if (daysSinceStart < WARM_UP_DAYS) return { kind: "too_early" };
-  if (trend === null) return { kind: "not_enough_data" };
-  if (trend > FAST_KG_PER_WEEK) {
-    return { kind: "lower_target", kcal_target: kcalTarget - STEP_KCAL };
+  const { direction, kcalTarget } = input;
+  if (input.daysSinceStart < WARM_UP_DAYS) return { kind: "too_early" };
+  if (trend === null || averageWeight === null) return { kind: "not_enough_data" };
+  const [low, high] = goodRange(direction, averageWeight);
+  if (trend >= low && trend <= high) return { kind: "keep" };
+
+  const eatLess = trend > high;
+  // Moving towards the goal too fast always needs a change. Otherwise the target is only wrong
+  // if the person has actually been eating to it.
+  const tooFast = eatLess ? direction === "gain" : direction === "lose";
+  if (!tooFast) {
+    if (averageKcal === null) return { kind: "not_enough_data" };
+    const ateToTarget = eatLess
+      ? averageKcal <= kcalTarget + NEAR_TARGET_KCAL
+      : averageKcal >= kcalTarget - NEAR_TARGET_KCAL;
+    if (!ateToTarget) return { kind: "eat_to_target" };
   }
-  if (trend >= SLOW_KG_PER_WEEK) return { kind: "keep" };
-  if (averageKcal === null) return { kind: "not_enough_data" };
-  return averageKcal >= kcalTarget - NEAR_TARGET_KCAL
-    ? { kind: "raise_target", kcal_target: kcalTarget + STEP_KCAL }
-    : { kind: "eat_to_target" };
+  if (!eatLess) return { kind: "raise_target", kcal_target: kcalTarget + STEP_KCAL };
+  const lower = kcalTarget - STEP_KCAL;
+  return input.restingKcal !== null && lower < input.restingKcal
+    ? { kind: "at_safe_minimum" }
+    : { kind: "lower_target", kcal_target: lower };
 }

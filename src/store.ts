@@ -1,5 +1,6 @@
+import { restingKcal } from "../web/plan.js";
 import { addDays, localDate, weekStart } from "./day";
-import { compareToTargets, type Nutrients, reviewWeek, sumNutrients } from "./rules";
+import { compareToTargets, directionOf, type Nutrients, reviewWeek, sumNutrients } from "./rules";
 
 export type MealType = "breakfast" | "lunch" | "dinner" | "snack";
 
@@ -32,10 +33,6 @@ type MealRow = Nutrients & {
 };
 
 type SettingsRow = {
-  kcal_target: number;
-  protein_target_g: number;
-  fat_target_g: number;
-  carb_target_g: number;
   start_weight_kg: number;
   start_date: string;
   goal_weight_kg: number;
@@ -184,13 +181,7 @@ export class Store {
   }
 
   async dayStatus(date: string) {
-    const [settings, meals] = await Promise.all([this.settings(), this.listMeals(date, date)]);
-    const targets: Nutrients = {
-      kcal: settings.kcal_target,
-      protein_g: settings.protein_target_g,
-      fat_g: settings.fat_target_g,
-      carb_g: settings.carb_target_g,
-    };
+    const [targets, meals] = await Promise.all([this.targetsOn(date), this.listMeals(date, date)]);
     const totals = sumNutrients(meals);
     return { date, meals, targets, totals, ...compareToTargets(targets, totals) };
   }
@@ -199,8 +190,10 @@ export class Store {
     const start = weekStart(date);
     const end = addDays(start, 6);
     const earlier = addDays(start, -14);
-    const [settings, meals, weights, earlierWeights] = await Promise.all([
+    const [settings, targets, profile, meals, weights, earlierWeights] = await Promise.all([
       this.settings(),
+      this.targetsOn(date),
+      this.profile(),
       this.listMeals(start, end),
       this.weights(start, end),
       this.weights(earlier, addDays(earlier, 6)),
@@ -214,7 +207,16 @@ export class Store {
       days_logged: byDay.size,
       ...reviewWeek({
         daysSinceStart,
-        kcalTarget: settings.kcal_target,
+        direction: directionOf(settings.start_weight_kg, settings.goal_weight_kg),
+        kcalTarget: targets.kcal,
+        restingKcal:
+          profile &&
+          restingKcal({
+            weight: weights.at(-1) ?? settings.start_weight_kg,
+            height: profile.height_cm,
+            age: Number(date.slice(0, 4)) - profile.birth_year,
+            sex: profile.sex,
+          }),
         weights,
         weightsTwoWeeksAgo: earlierWeights,
         dailyKcal: [...byDay.values()].map((day) => sumNutrients(day).kcal),
@@ -222,9 +224,31 @@ export class Store {
     };
   }
 
+  /** The targets in force on a day. Days before the first targets use the first ones. */
+  private async targetsOn(date: string): Promise<Nutrients> {
+    const row = await this.db
+      .prepare(
+        `SELECT kcal, protein_g, fat_g, carb_g FROM targets WHERE user_id = ?1
+         ORDER BY from_date <= ?2 DESC, abs(julianday(from_date) - julianday(?2)) LIMIT 1`,
+      )
+      .bind(this.userId, date)
+      .first<Nutrients>();
+    if (!row) throw new Error("settings_missing");
+    return row;
+  }
+
+  private profile() {
+    return this.db
+      .prepare("SELECT height_cm, birth_year, sex FROM profiles WHERE user_id = ?")
+      .bind(this.userId)
+      .first<{ height_cm: number; birth_year: number; sex: "female" | "male" }>();
+  }
+
   private async weights(from: string, to: string): Promise<number[]> {
     const { results } = await this.db
-      .prepare("SELECT weight_kg FROM weights WHERE user_id = ? AND local_date BETWEEN ? AND ?")
+      .prepare(
+        "SELECT weight_kg FROM weights WHERE user_id = ? AND local_date BETWEEN ? AND ? ORDER BY local_date",
+      )
       .bind(this.userId, from, to)
       .all<{ weight_kg: number }>();
     return results.map((row) => row.weight_kg);

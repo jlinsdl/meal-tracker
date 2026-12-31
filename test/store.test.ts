@@ -108,6 +108,9 @@ describe("weights", () => {
 });
 
 it("says so when the settings have not been filled in", async () => {
-  await env.DB.prepare("DELETE FROM settings").run();
+  await env.DB.batch([
+    env.DB.prepare("DELETE FROM settings"),
+    env.DB.prepare("DELETE FROM targets"),
+  ]);
   await expect(store.dayStatus("2026-03-10")).rejects.toThrow("settings_missing");
 });

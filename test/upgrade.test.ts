@@ -29,7 +29,7 @@ it("gives everything from the one-person version to the owner, unchanged", async
   const before = await Promise.all(tables.map((table) => all(`SELECT * FROM ${table}`)));
   const [oldSettings] = await all("SELECT * FROM settings");
 
-  await applyD1Migrations(env.OLD_DB, env.TEST_MIGRATIONS);
+  await applyD1Migrations(env.OLD_DB, env.TEST_MIGRATIONS.slice(0, 3));
 
   const [owner, ...others] = await all("SELECT * FROM users");
   expect(others).toEqual([]);
@@ -39,12 +39,28 @@ it("gives everything from the one-person version to the owner, unchanged", async
   const { id, ...settings } = oldSettings ?? {};
   expect(await all("SELECT * FROM settings")).toEqual([{ ...settings, user_id: owner?.id }]);
 
+  // Targets then move to their own table and count from the first day.
+  await applyD1Migrations(env.OLD_DB, env.TEST_MIGRATIONS);
+  const { kcal_target, protein_target_g, fat_target_g, carb_target_g, ...goal } = settings;
+  expect(await all("SELECT * FROM settings")).toEqual([{ ...goal, user_id: owner?.id }]);
+  expect(await all("SELECT * FROM targets")).toEqual([
+    {
+      user_id: owner?.id,
+      from_date: "2026-01-01",
+      kcal: 2100,
+      protein_g: 110,
+      fat_g: 61,
+      carb_g: 270,
+      updated_at: "2026-01-01",
+    },
+  ]);
+
   // The key already saved in Claude keeps working and sees the same day.
   const request = new Request("https://example.com/mcp", {
     headers: { Authorization: "Bearer existing-key" },
   });
   const caller = await authenticate(request, env.OLD_DB);
-  expect(caller).toEqual({ userId: owner?.id, name: "duet", scope: "write" });
+  expect(caller).toEqual({ userId: owner?.id, name: "duet", scope: "write", language: "zh" });
   expect(await new Store(env.OLD_DB, String(owner?.id)).dayStatus("2026-03-10")).toMatchObject({
     totals: { kcal: 700 },
     targets: { kcal: 2100 },

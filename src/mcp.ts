@@ -33,7 +33,7 @@ async function reply(action: Promise<object>) {
 }
 
 function createServer(actions: Actions, caller: Caller): McpServer {
-  const server = new McpServer({ name: "meal-tracker", version: "1.0.0" }, { instructions });
+  const server = new McpServer({ name: "snapeat", version: "1.0.0" }, { instructions });
 
   server.registerTool(
     "get_status",

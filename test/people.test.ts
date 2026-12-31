@@ -1,6 +1,7 @@
 import { SELF } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
+import { sha256Hex } from "../src/auth";
 import { People } from "../src/people";
 import { Store } from "../src/store";
 import { OTHER, OTHER_KEY, OWNER, READ_KEY, WRITE_KEY } from "./keys";
@@ -171,6 +172,27 @@ describe("invites", () => {
     const { code } = await invite();
     expect(await people.enter("google-other")).toBeNull();
     expect(await people.enter("google-other", code)).toBeNull();
+  });
+
+  it("links a Google account to existing data once, and only when there is none yet", async () => {
+    const link = async (code: string) =>
+      env.DB.prepare(
+        `INSERT INTO invites (id, code_hash, created_by, for_user, created_at, expires_at)
+         VALUES (?, ?, ?, ?, '2026-03-10', '2026-03-11')`,
+      )
+        .bind(crypto.randomUUID(), await sha256Hex(code), OWNER, OWNER)
+        .run();
+    now = new Date("2026-03-10T12:00:00Z");
+    await link("taken");
+    expect(await people.enter("google-thief", "taken")).toBeNull();
+    expect(await people.enter("google-owner")).toBe(OWNER);
+
+    await env.DB.prepare("UPDATE users SET google_id = NULL WHERE id = ?").bind(OWNER).run();
+    await link("fresh");
+    expect(await people.enter("google-mine", "fresh")).toBe(OWNER);
+    expect(await people.enter("google-mine")).toBe(OWNER);
+    expect(await people.enter("google-late", "fresh")).toBeNull();
+    expect(await headCount()).toBe(2);
   });
 
   it("only lets the owner invite or withdraw", async () => {

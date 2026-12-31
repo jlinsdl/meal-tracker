@@ -16,9 +16,11 @@
     "build": "wrangler deploy --dry-run --outdir dist",
     "check": "npm run secrets && npm run lint && npm run typecheck && npm test && npm run build",
     "deploy": "wrangler deploy",
-    "key:new": "node scripts/new-key.mjs"
+    "key:new": "node scripts/new-key.mjs",
+    "owner:link": "node scripts/owner-link.mjs"
   },
   "dependencies": {
+    "@cloudflare/workers-oauth-provider": "^1.5.0",
     "@modelcontextprotocol/server": "^2.6.0",
     "zod": "^4.6.7"
   },

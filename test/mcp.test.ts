@@ -59,7 +59,10 @@ describe("access", () => {
   it.each([null, "", "wrong"])("refuses the key %o", async (key) => {
     const response = await post("tools/list", {}, key);
     expect(response.status).toBe(401);
-    expect(response.headers.get("WWW-Authenticate")).toBe("Bearer");
+    // Tells an app where to send the person to sign in.
+    expect(response.headers.get("WWW-Authenticate")).toContain(
+      'resource_metadata="https://example.com/.well-known/oauth-protected-resource/mcp"',
+    );
   });
 
   it("refuses unencrypted requests even with the right key", async () => {

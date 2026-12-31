@@ -1,16 +1,7 @@
-import { sha256Hex } from "./auth";
+import { randomCode, sha256Hex } from "./auth";
 
 const INVITE_DAYS = 7;
 const VALID = "revoked_at IS NULL AND used_at IS NULL AND expires_at > ?";
-
-/** 256 random bits, written so that they fit in a link. */
-function randomCode(): string {
-  const bytes = crypto.getRandomValues(new Uint8Array(32));
-  return btoa(String.fromCharCode(...bytes))
-    .replaceAll("+", "-")
-    .replaceAll("/", "_")
-    .replaceAll("=", "");
-}
 
 /** Who may use the service. Everyone except the owner comes in through an invite. */
 export class People {
@@ -50,30 +41,41 @@ export class People {
 
   /**
    * Finds the person behind a Google account that has already been verified, or admits a new one
-   * with an invite code. Returns their id, or null when they may not come in.
+   * with an invite code. A code made for someone who already has data links the account to them.
+   * Returns their id, or null when they may not come in.
    */
   async enter(googleId: string, code?: string): Promise<string | null> {
     const known = await this.find(googleId);
     if (known) return known.disabled_at === null ? known.id : null;
     if (!code) return null;
 
-    // Both statements run in one transaction, so two people can never share a code.
+    // All statements run in one transaction, so two people can never share a code.
     const hash = await sha256Hex(code);
     const now = this.now().toISOString();
+    const markUsed = this.db
+      .prepare(
+        `UPDATE invites SET used_at = ?, used_by = (SELECT id FROM users WHERE google_id = ?)
+         WHERE code_hash = ? AND ${VALID} AND changes() > 0`,
+      )
+      .bind(now, googleId, hash, now);
     await this.db.batch([
       this.db
         .prepare(
+          `UPDATE OR IGNORE users SET google_id = ?
+           WHERE google_id IS NULL AND disabled_at IS NULL
+             AND id = (SELECT for_user FROM invites WHERE code_hash = ? AND ${VALID})`,
+        )
+        .bind(googleId, hash, now),
+      markUsed,
+      this.db
+        .prepare(
           `INSERT INTO users (id, google_id, created_at)
-           SELECT ?, ?, ? FROM invites WHERE code_hash = ? AND ${VALID}
+           SELECT ?, ?, ? FROM invites
+           WHERE code_hash = ? AND for_user IS NULL AND ${VALID}
            ON CONFLICT (google_id) DO NOTHING`,
         )
         .bind(crypto.randomUUID(), googleId, now, hash, now),
-      this.db
-        .prepare(
-          `UPDATE invites SET used_at = ?, used_by = (SELECT id FROM users WHERE google_id = ?)
-           WHERE code_hash = ? AND ${VALID} AND changes() > 0`,
-        )
-        .bind(now, googleId, hash, now),
+      markUsed,
     ]);
     return (await this.find(googleId))?.id ?? null;
   }

@@ -9,6 +9,15 @@ export async function sha256Hex(value: string): Promise<string> {
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
+/** 256 random bits, written so that they fit in a link. */
+export function randomCode(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(32));
+  return btoa(String.fromCharCode(...bytes))
+    .replaceAll("+", "-")
+    .replaceAll("/", "_")
+    .replaceAll("=", "");
+}
+
 /** Finds who is calling by the hash of their bearer key. Null means the key is not accepted. */
 export async function authenticate(request: Request, db: D1Database): Promise<Caller | null> {
   const key = request.headers.get("Authorization")?.match(/^Bearer (\S+)$/i)?.[1];

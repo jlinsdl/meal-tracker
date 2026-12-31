@@ -4,7 +4,11 @@
   "name": "meal-tracker",
   "main": "src/index.ts",
   "compatibility_date": "2026-12-01",
+  // Needed to read an app's identity page safely when it asks to connect.
+  "compatibility_flags": ["global_fetch_strictly_public"],
   "observability": { "enabled": true },
+  "secrets": { "required": ["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET"] },
+  "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "73c79a50599c4f26898da136e2c054a7" }],
   "d1_databases": [
     {
       "binding": "DB",

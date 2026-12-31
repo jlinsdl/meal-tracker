@@ -589,6 +589,34 @@ button,
   background: var(--card);
 }
 
+/* The first list on the "me" page: a sign, a name and what is behind it */
+.groups a {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 18px;
+  min-height: 84px;
+}
+.groups a > .icon:first-child {
+  width: 28px;
+  height: 28px;
+  color: var(--accent);
+}
+.groups b {
+  display: block;
+  color: var(--ink);
+  font-size: 19px;
+  text-align: left;
+}
+/* The arrow back lines up with the title below it */
+.narrow > .round {
+  margin-left: -14px;
+}
+.agents {
+  grid-template-columns: repeat(auto-fit, minmax(128px, 1fr));
+}
+.agents .pick {
+  min-height: 52px;
+}
+
 /* Setup */
 .setup {
   flex: 1;

@@ -20,6 +20,24 @@ const STYLES = ["orbit", "painted", "citrus", "dusk"];
 const SETUP = ["look", "body", "about", "activity", "workouts", "goal", "plan", "meals", "connect"];
 // The answers a plan is made from, in the order they are asked.
 const QUESTIONS = ["body", "about", "activity", "workouts", "goal"];
+// What someone can log meals with. `add` is where the link is pasted, `chat` where meals are sent.
+const AGENTS = {
+  claude: {
+    name: "Claude",
+    add: "https://claude.ai/customize/connectors",
+    chat: "https://claude.ai/new",
+  },
+  grok: { name: "Grok", add: "https://grok.com/connectors", chat: "https://grok.com" },
+  grokbot: { name: "Grok Bot" },
+  muse: { name: "Muse", add: "https://muse.ai", chat: "https://muse.ai" },
+  chatgpt: { name: "ChatGPT", add: "https://chatgpt.com/plugins", chat: "https://chatgpt.com" },
+  other: {},
+};
+// The "me" page shows these first. The answers behind them are one step away.
+const GROUPS = {
+  body: ["body", "about", "activity", "workouts"],
+  goal: ["goal", "plan", "meals"],
+};
 const PAGES = ["today", "progress", "insights", "me"];
 const MAIN_MEALS = ["breakfast", "lunch", "dinner"];
 const MEAL_TYPES = [...MAIN_MEALS, "snack"];
@@ -60,7 +78,7 @@ let account = JSON.parse($("data").textContent);
 /* Answers that have not been saved yet */
 let draft;
 let settingUp = false;
-let cameFrom = "me";
+let cameFrom = "me-goal";
 let problem = null;
 let saving = false;
 const view = {
@@ -130,6 +148,8 @@ function remember(name, value) {
   }
 }
 let language = document.documentElement.lang.startsWith("zh") ? "zh" : "en";
+const agent = () => AGENTS[account?.agent] ?? AGENTS.claude;
+const agentName = () => agent().name ?? t("agent.yours");
 let style = document.documentElement.dataset.style;
 function t(key, ...values) {
   const text = TEXT[language][key];
@@ -287,6 +307,7 @@ function place() {
     return isPast ? asked : `day-${today()}`;
   }
   if (name === "meal") return findMeal(detail) ? asked : "today";
+  if (name === "me" && Object.hasOwn(GROUPS, detail ?? "")) return asked;
   if (PAGES.includes(asked)) return asked;
   if (!SETUP.includes(asked)) return "today";
   const missing = asked === "plan" || QUESTIONS.includes(asked) ? firstUnanswered() : undefined;
@@ -315,6 +336,12 @@ function toast(text, undo) {
     undo();
   });
   $("toast").append(button);
+}
+
+/** The page an answer is changed from, and returns to. */
+function homeOf(screen) {
+  const group = Object.keys(GROUPS).find((name) => GROUPS[name].includes(screen));
+  return group ? `me-${group}` : "me";
 }
 
 /* Shared pieces */
@@ -377,12 +404,21 @@ const questions = {
   },
   meals: () =>
     `<h1>${t("habits.title")}</h1><p class="lead">${t("habits.lead")}</p><div class="picks three">${MAIN_MEALS.map((name) => `<button type="button" class="pick" id="habit-${name}" data-habit="${name}" aria-pressed="${draft.meals.includes(name)}">${t(`meal.${name}`)}</button>`).join("")}</div><p class="hint">${draft.meals.length ? t("habits.portion", proteinPerMeal(account.targets.protein_g, draft.meals)) : t("habits.varies")}</p>
-    <div class="stepper"><span>${t("habits.ask")}</span><div class="picks two">${[true, false].map((ask) => `<button type="button" class="pick" id="ask-${ask}" data-ask="${ask}" aria-pressed="${draft.ask === ask}">${t(ask ? "habits.yes" : "habits.no")}</button>`).join("")}</div></div><p class="hint">${t("habits.askText")}</p>`,
-  connect:
-    () => `<h1>${t("connect.title")}</h1><p class="lead">${t("connect.lead")}</p><ol class="steps">
+    <div class="stepper"><span>${t("habits.ask", agentName())}</span><div class="picks two">${[true, false].map((ask) => `<button type="button" class="pick" id="ask-${ask}" data-ask="${ask}" aria-pressed="${draft.ask === ask}">${t(ask ? "habits.yes" : "habits.no")}</button>`).join("")}</div></div><p class="hint">${t("habits.askText")}</p>`,
+  connect: () => {
+    const chosen = AGENTS[account.agent] ? account.agent : "claude";
+    const { name, add } = AGENTS[chosen];
+    return `<h1>${t("connect.title")}</h1><p class="lead">${t("connect.lead")}</p>
+    <div class="picks agents">${Object.keys(AGENTS)
+      .map(
+        (key) =>
+          `<button type="button" class="pick" id="agent-${key}" data-agent="${key}" aria-pressed="${key === chosen}">${AGENTS[key].name ?? t("agent.other")}</button>`,
+      )
+      .join("")}</div><p class="hint">${t(`agent.${chosen}Text`)}</p><ol class="steps">
     <li><p>${t("connect.one")}</p><code id="address">${ADDRESS}</code><button type="button" id="copy">${t("connect.copy")}</button></li>
-    <li><p>${t("connect.two")}</p><a class="button" id="claude" href="https://claude.ai/customize/connectors" target="_blank" rel="noopener">${t("connect.open")}</a></li>
-    <li><p>${t("connect.three")}</p></li></ol>`,
+    <li><p>${t(`agent.${chosen}Steps`)}</p>${add ? `<a class="button" href="${add}" target="_blank" rel="noopener">${t("connect.open", name)}</a>` : ""}</li>
+    <li><p>${t("connect.three")}</p></li></ol>`;
+  },
 };
 function pace() {
   const { perWeek, days } = plan();
@@ -482,7 +518,7 @@ function dayPage(date) {
       ? `<p class="fine">${t("day.complete")} <button type="button" class="text" id="mark-false" data-mark="false">${t("day.notWhole")}</button></p>`
       : `<p class="fine">${missingText(missed)}</p><button type="button" id="mark-true" data-mark="true">${t("day.whole")}</button>`;
     content = `${meals.length ? `<p class="lead">${t("day.eaten", totals.kcal, targets.kcal)}</p>${mealList(meals)}${isToday ? "" : `<div class="row">${state}</div>`}` : `<p class="lead">${t("week.missed")}</p>`}
-      <p class="fine">${t("day.add")}</p>
+      <p class="fine">${t("day.add", agentName())}</p>
       <form id="weightForm" novalidate>${stepper("dayWeight", t("day.weight"), record.typed ?? record.weight_kg, "kg", 0.1)}<div class="row"><button class="main">${t("setup.save")}</button>${record.weight_kg ? `<button type="button" class="text" id="removeWeight">${t("edit.delete")}</button>` : ""}</div></form>`;
   }
   return `<section class="wrap narrow block"><h1>${t("day.title")}</h1>${picker}${content}</section>`;
@@ -639,7 +675,7 @@ function todayPage() {
   let text = t(left < 0 ? "today.overText" : "today.enoughText");
   if (!meals.length) {
     title = t("today.none");
-    text = t("today.noneText");
+    text = t("today.noneText", agentName());
   } else if (lacking.length) {
     title = t(
       "today.lacking",
@@ -654,8 +690,8 @@ function todayPage() {
   const isOrbit = style === "orbit";
   const amounts = isOrbit ? "" : macros(targets, totals) + (meals.length ? produce(meals) : "");
   return `<section class="hero today"><div class="wrap cols"><div class="picture"><div class="dish">${dish(style, Math.min(totals.kcal / targets.kcal, 1))}<p><span>${t(word)}</span><b>${whole(Math.abs(left))}</b><span>kcal</span></p></div>${isOrbit ? nodes(targets, totals, meals) : ""}<p class="eaten">${t("today.eaten", totals.kcal, targets.kcal)}</p></div>
-    <div class="words"><p class="date">${dayText(asDate(today()), { month: "long", day: "numeric", weekday: "long" })}</p><h1>${title}</h1><p class="lead">${text}</p>${amounts}<a class="button main" href="https://claude.ai/new" target="_blank" rel="noopener">${t("today.log")}</a></div></div></section>
-    <section class="wrap block">${meals.length ? `<h2>${t("meals.title")}</h2>${mealList(meals)}<p class="fine">${t("meals.edit")}</p>` : ""}<p><a href="#day-${today()}">${t("day.all")}</a></p></section>`;
+    <div class="words"><p class="date">${dayText(asDate(today()), { month: "long", day: "numeric", weekday: "long" })}</p><h1>${title}</h1><p class="lead">${text}</p>${amounts}${agent().chat ? `<a class="button main" href="${agent().chat}" target="_blank" rel="noopener">${t("today.log")}</a>` : ""}</div></div></section>
+    <section class="wrap block">${meals.length ? `<h2>${t("meals.title")}</h2>${mealList(meals)}<p class="fine">${t("meals.edit", agentName())}</p>` : ""}<p><a href="#day-${today()}">${t("day.all")}</a></p></section>`;
 }
 
 /* Progress */
@@ -665,7 +701,7 @@ function progressPage() {
     const more = days.some((day) => day.meals)
       ? `<section class="wrap narrow block"><div class="card">${week()}</div></section>`
       : "";
-    return message(t("progress.none"), t("progress.noneText")) + more;
+    return message(t("progress.none"), t("progress.noneText", agentName())) + more;
   }
   const { goal } = account;
   const recent = weights.filter(({ date }) => daysBetween(date, today()) < 7);
@@ -766,30 +802,37 @@ function weightChart(weights) {
   return `<svg class="weight" viewBox="0 0 400 220" role="img" aria-label="${t("weight.trend")}">${trend}${rows.map(({ at, kg }) => `<circle cx="${x(at)}" cy="${y(kg)}" r="4"/>`).join("")}${label(last)}<text class="when" x="16" y="214">${t("weight.first")}</text><text class="when" x="384" y="214" text-anchor="end">${t("weight.last")}</text></svg>`;
 }
 
-/* Me */
-function mePage() {
+/* Me: a short list first, with the answers behind it */
+function mePage(group) {
   const { profile, goal, targets, weight_kg } = account;
   const age = profile && Number(today().slice(0, 4)) - profile.birth_year;
   const unset = t("me.unset");
   const usual = account.usual_meals?.map((meal) => t(`meal.${meal}`)).join(t("list.comma"));
-  const habits = usual === "" ? t("me.varies") : (usual ?? unset);
-  const rows = [
-    ["look", t("me.look"), t(`style.${style}`)],
-    ["body", t("me.body"), `${profile ? `${profile.height_cm} cm・` : ""}${weight_kg} kg`],
-    ["about", t("me.about"), profile ? `${t("me.age", age)}・${t(`about.${profile.sex}`)}` : unset],
-    ["activity", t("me.activity"), profile ? t(`activity.${profile.activity}`) : unset],
-    ["workouts", t("me.workouts"), profile ? t("me.perWeek", profile.sessions) : unset],
-    [
-      "goal",
-      t("me.goal"),
-      `${goal.goal_weight_kg} kg・${t("progress.when", asDate(goal.goal_date))}`,
-    ],
-    ["plan", t("me.plan"), show(targets.kcal, "kcal")],
-    ["meals", t("me.meals"), habits],
-    [`day-${today()}`, t("day.title"), t("me.records")],
-    ["connect", "Claude", t("me.connect")],
+  const height = profile ? `${profile.height_cm} cm・` : "";
+  const values = {
+    body: `${height}${weight_kg} kg`,
+    about: profile ? `${t("me.age", age)}・${t(`about.${profile.sex}`)}` : unset,
+    activity: profile ? t(`activity.${profile.activity}`) : unset,
+    workouts: profile ? t("me.perWeek", profile.sessions) : unset,
+    goal: `${goal.goal_weight_kg} kg・${t("progress.when", asDate(goal.goal_date))}`,
+    plan: show(targets.kcal, "kcal"),
+    meals: usual === "" ? t("me.varies") : (usual ?? unset),
+  };
+  if (group) {
+    const rows = GROUPS[group].map(
+      (screen) =>
+        `<li><a href="#${screen}"><span>${t(`me.${screen}`)}</span><b>${values[screen]}</b>${icon("next")}</a></li>`,
+    );
+    return `<section class="wrap narrow block"><a class="button round" href="#me" aria-label="${t("setup.back")}">${icon("back")}</a><h1>${t(`group.${group}`)}</h1><ul class="list rows">${rows.join("")}</ul></section>`;
+  }
+  const groups = [
+    ["me-body", "me", t("group.body"), values.body],
+    ["me-goal", "today", t("group.goal"), `${goal.goal_weight_kg} kg・${values.plan}`],
+    [`day-${today()}`, "week", t("day.title"), t("me.records")],
+    ["connect", "chat", t("me.agent"), agent().name ?? t("agent.other")],
+    ["look", "look", t("me.look"), t(`style.${style}`)],
   ];
-  return `<section class="wrap narrow block"><h1>${t("me.title")}</h1><ul class="list rows">${rows.map(([screen, name, value]) => `<li><a href="#${screen}"><span>${name}</span><b>${value}</b>${icon("next")}</a></li>`).join("")}</ul>
+  return `<section class="wrap narrow block"><h1>${t("me.title")}</h1><ul class="list rows groups">${groups.map(([screen, sign, name, value]) => `<li><a href="#${screen}">${icon(sign)}<span><b>${name}</b><small>${value}</small></span>${icon("next")}</a></li>`).join("")}</ul>
     <form class="row" method="post" action="/logout"><button class="text">${t("me.signOut")}</button></form></section>`;
 }
 
@@ -801,23 +844,23 @@ function draw() {
   const screen = place();
   // The address names the question on screen, so that answering it does not move the page on.
   if (account) history.replaceState(null, "", `#${screen}`);
-  const [name, detail] = screen.split(/-(.*)/);
-  const isPage = PAGES.includes(screen) || name === "day";
-  if (name !== "meal") edit = null;
+  const [page, detail] = screen.split(/-(.*)/);
+  const isPage = PAGES.includes(page) || page === "day";
+  if (page !== "meal") edit = null;
   if (isPage) {
     // Anything that was not saved is forgotten.
     draft = newDraft();
     settingUp = false;
-    cameFrom = "me";
+    cameFrom = homeOf("plan");
   }
   loadFonts();
   document.documentElement.lang = language === "zh" ? "zh-Hant-TW" : "en";
   document.documentElement.dataset.style = style;
   // A day looks like the "me" page: a plain list.
-  const kind = name === "day" ? "me" : screen;
+  const kind = page === "day" ? "me" : page;
   document.body.dataset.screen = isPage || screen === "welcome" ? kind : "setup";
   $("header").innerHTML =
-    `<a class="brand" href="#${account && hasPlan() ? "today" : ""}">snapeat</a>${isPage ? `<nav aria-label="${t("nav.label")}">${PAGES.map((name) => `<a id="nav-${name}" href="#${name}"${name === screen ? ' aria-current="page"' : ""}>${icon(name)}${t(`nav.${name}`)}</a>`).join("")}</nav>` : ""}<button type="button" class="text" id="language" lang="${language === "zh" ? "en" : "zh-Hant-TW"}">${language === "zh" ? "English" : "中文"}</button>`;
+    `<a class="brand" href="#${account && hasPlan() ? "today" : ""}">snapeat</a>${isPage ? `<nav aria-label="${t("nav.label")}">${PAGES.map((name) => `<a id="nav-${name}" href="#${name}"${name === page ? ' aria-current="page"' : ""}>${icon(name)}${t(`nav.${name}`)}</a>`).join("")}</nav>` : ""}<button type="button" class="text" id="language" lang="${language === "zh" ? "en" : "zh-Hant-TW"}">${language === "zh" ? "English" : "中文"}</button>`;
   const pages = {
     welcome,
     today: todayPage,
@@ -827,7 +870,7 @@ function draw() {
     day: dayPage,
     meal: mealPage,
   };
-  $("app").innerHTML = pages[name]?.(detail) ?? setup(screen);
+  $("app").innerHTML = pages[page]?.(detail) ?? setup(screen);
 }
 // Redraw in place: keep the focus and skip the entrance animations.
 function refresh() {
@@ -886,7 +929,7 @@ async function submit() {
     if (error) return showProblem(t("setup.failed"));
   }
   if (settingUp) return open(SETUP[SETUP.indexOf(screen) + 1] ?? "today");
-  if (!QUESTIONS.includes(screen)) return open("me");
+  if (!QUESTIONS.includes(screen)) return open(homeOf(screen));
   // Changing one answer leads to the new plan. Without a profile, every question comes first.
   if (account.profile) cameFrom = screen;
   open(account.profile ? "plan" : SETUP[SETUP.indexOf(screen) + 1]);
@@ -904,7 +947,7 @@ const actions = {
     problem = null;
     if (settingUp || (!account.profile && !["look", "body", "meals", "connect"].includes(screen)))
       return open(SETUP[SETUP.indexOf(screen) - 1]);
-    open(screen === "plan" ? cameFrom : "me");
+    open(screen === "plan" ? cameFrom : homeOf(screen));
   },
   leaveMeal: () => open(mealFrom),
   removeMeal,
@@ -953,11 +996,14 @@ document.addEventListener("click", (event) => {
   const button = event.target.closest("button");
   if (!button) return;
   const { add, key, pick: picked, value, day, nutrient, styleName } = button.dataset;
-  const { habit, ask, choose, mark, range, trend } = button.dataset;
+  const { habit, ask, choose, mark, range, trend, agent: chosen } = button.dataset;
   if (actions[button.id]) actions[button.id](button);
   else if (styleName) {
     style = styleName;
     savePreferences({ look: style });
+    refresh();
+  } else if (chosen) {
+    savePreferences({ agent: chosen });
     refresh();
   } else if (add) {
     const now = Number($(key).value);

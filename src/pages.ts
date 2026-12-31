@@ -15,7 +15,8 @@ const WORDS = {
     notInvitedTitle: "目前只開放受邀的朋友",
     notInvitedText: "請打開朋友給你的邀請連結。如果已經加入，請換成當時用的 Google 帳號。",
     failedTitle: "登入沒有完成",
-    failedText: "頁面可能放太久了，再試一次就好。如果是從 Claude 過來的，請回到 Claude 重新連接。",
+    failedText:
+      "頁面可能放太久了，再試一次就好。如果是從別的 app 過來的，請回到那個 app 重新連接。",
     again: "再試一次",
   },
   en: {
@@ -31,7 +32,7 @@ const WORDS = {
       "Open the invitation link your friend gave you. If you already joined, use the same Google account as before.",
     failedTitle: "Sign-in did not finish",
     failedText:
-      "The page may have been open too long. Please try again. If you came from Claude, connect again from there.",
+      "The page may have been open too long. Please try again. If you came from another app, connect again from there.",
     again: "Try again",
   },
 };

@@ -91,6 +91,8 @@ const ICONS = {
   sitting: '<path d="M6 3v11h11v7M6 14v7M6 10h9"/>',
   moving: '<path d="M4 16v-6l4 1 2-3 4 5 6 2v4H4z"/><path d="M4 19h16"/>',
   physical: '<path d="M2 12h20M6 7v10M18 7v10M3.5 9.5v5M20.5 9.5v5"/>',
+  chat: '<path d="M4 5.5h16v11H12l-4.5 4v-4H4z"/><path d="M8.5 11h7"/>',
+  look: '<path d="M12 3a9 9 0 1 0 0 18c1.6 0 2-1 1.5-2.2-.6-1.5.3-2.8 1.9-2.8H18a3 3 0 0 0 3-3C21 7 17 3 12 3z"/><path d="M8 9.5v.01M12.5 7.5v.01M16.5 10v.01M7 13.5v.01"/>',
   back: '<path d="M15 5l-7 7 7 7"/>',
   next: '<path d="M9 5l7 7-7 7"/>',
 };

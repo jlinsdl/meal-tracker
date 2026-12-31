@@ -64,6 +64,7 @@ export const lunchBox = `<svg viewBox="0 0 320 214" aria-hidden="true"><rect wid
 const ICONS = {
   today: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4.5"/>',
   progress: '<path d="M3 17l6-6 4 4 8-9"/><path d="M15 6h6v6"/>',
+  insights: '<path d="M5 20v-7M12 20V4M19 20V9"/>',
   me: '<circle cx="12" cy="8" r="4"/><path d="M4 21c1-5 4-7 8-7s7 2 8 7"/>',
   sitting: '<path d="M6 3v11h11v7M6 14v7M6 10h9"/>',
   moving: '<path d="M4 16v-6l4 1 2-3 4 5 6 2v4H4z"/><path d="M4 19h16"/>',

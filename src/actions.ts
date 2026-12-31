@@ -3,6 +3,7 @@ import { proteinPerMeal } from "../web/plan.js";
 import { Account, PlanProblem } from "./account";
 import type { Caller } from "./auth";
 import { addDays, localTime, mealTypeAt } from "./day";
+import { buildInsights } from "./insights";
 import { MIN_ENTRIES_PER_WEEK, sumNutrients } from "./rules";
 import type { mealChanges, newMeal, planInput, preferences } from "./schema";
 import { type Meal, Store } from "./store";
@@ -197,6 +198,29 @@ export class Actions {
       review,
     };
     return { ...account, log };
+  }
+
+  /** Eating habits over the last `range` days, compared with the same time before. */
+  async getInsights(range: number) {
+    const { timezone, day_start_hour } = await this.settings();
+    const today = await this.store.today();
+    const from = addDays(today, 1 - range);
+    const [days, weights, targetsOn, { usual_meals }] = await Promise.all([
+      this.store.days(addDays(from, -range), today),
+      this.store.weighings(from, today),
+      this.store.targetHistory(),
+      this.store.habits(),
+    ]);
+    return buildInsights({
+      range,
+      today,
+      days,
+      weights,
+      targetsOn,
+      usualMeals: usual_meals,
+      timeOf: (meal) => localTime(new Date(meal.eaten_at), timezone).slice(11),
+      dayStartHour: day_start_hour,
+    });
   }
 
   /** Early in a week there is too little to go on, so last week's advice stays while it applies. */

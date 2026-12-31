@@ -1,0 +1,102 @@
+import { describe, expect, it } from "vitest";
+import script from "../web/app.js?raw";
+import { dish } from "../web/art.js";
+import { bodyProblem, goalProblem, suggest } from "../web/plan.js";
+import { TEXT } from "../web/text.js";
+
+const body = { height: 165, weight: 58, age: 29, sex: "female", activity: "sitting", sessions: 3 };
+
+describe("page languages", () => {
+  it("has the same entries in both languages", () => {
+    expect(Object.keys(TEXT.en).sort()).toEqual(Object.keys(TEXT.zh).sort());
+    for (const [key, text] of Object.entries(TEXT.zh))
+      expect(typeof TEXT.en[key]).toBe(typeof text);
+  });
+
+  it("leaves no Chinese in the English text", () => {
+    for (const [key, text] of Object.entries(TEXT.en))
+      expect(String(text), key).not.toMatch(/\p{Script=Han}/u);
+  });
+
+  it("has words for every key the page asks for", () => {
+    const used = [...script.matchAll(/\bt\(\s*"([\w.]+)"/g)].map(([, key]) => key);
+    expect(used.length).toBeGreaterThan(50);
+    for (const key of used) expect(TEXT.zh, key).toHaveProperty([key]);
+  });
+
+  it("keeps setup terms away from people", () => {
+    for (const words of Object.values(TEXT))
+      for (const [key, text] of Object.entries(words))
+        expect(String(text), key).not.toMatch(/API|MCP|Bearer|OAuth|金鑰|\btoken/i);
+  });
+
+  it("has words for every problem in both languages", () => {
+    const { resting, targets } = suggest(body, { weight: 61 }, 180);
+    const found = [
+      bodyProblem({}, 2026),
+      bodyProblem({ ...body, weight: 0 }, 2026),
+      bodyProblem({ ...body, birth: 0 }, 2026),
+      bodyProblem({ ...body, birth: 2012 }, 2026),
+      bodyProblem({ ...body, birth: 1997, sex: "" }, 2026),
+      bodyProblem({ ...body, birth: 1997, activity: "" }, 2026),
+      goalProblem(body, { weight: 0 }, 180, resting, targets),
+      goalProblem(body, { weight: 45 }, 180, resting, targets),
+      goalProblem(body, { weight: 61 }, 3, resting, targets),
+      goalProblem(body, { weight: 61 }, 180, resting, { ...targets, fat: 0 }),
+      goalProblem(body, { weight: 61 }, 180, resting, { ...targets, kcal: 1000 }),
+    ];
+    expect(found.map(({ code }) => code)).toEqual([
+      "height",
+      "weight",
+      "birth",
+      "age",
+      "sex",
+      "activity",
+      "goalWeight",
+      "underweight",
+      "tooSoon",
+      "zero",
+      "lowKcal",
+    ]);
+    for (const problem of found)
+      for (const words of [TEXT.zh, TEXT.en]) {
+        const text = words[`problem.${problem.code}`];
+        const shown = typeof text === "function" ? text(problem) : text;
+        expect(shown).toBeTruthy();
+        expect(shown).not.toMatch(/undefined|NaN/);
+      }
+  });
+});
+
+describe("pictures", () => {
+  it("draws every style from empty to full", () => {
+    for (const style of ["porcelain", "citrus", "dusk"])
+      for (const share of [0, 0.05, 0.5, 1])
+        expect(dish(style, share)).not.toMatch(/undefined|NaN/);
+  });
+});
+
+describe("suggested targets", () => {
+  it("matches a worked example", () => {
+    expect(suggest(body, { weight: 61 }, 180)).toMatchObject({
+      resting: 1305,
+      daily: 1925,
+      targets: { kcal: 2050, protein: 105, fat: 55, carb: 285 },
+    });
+  });
+
+  it("accepts a sensible goal", () => {
+    const { resting, targets } = suggest(body, { weight: 61 }, 180);
+    expect(goalProblem(body, { weight: 61 }, 180, resting, targets)).toBeNull();
+  });
+});
+
+describe("choosing a look", () => {
+  it("offers all three, during setup and later", () => {
+    expect(script).toMatch(/SETUP = \["look"/);
+    expect(script).toMatch(/\["look", t\("me\.look"\)/);
+    for (const words of Object.values(TEXT))
+      for (const style of ["porcelain", "citrus", "dusk"])
+        expect(words[`style.${style}`]).toBeTruthy();
+  });
+});

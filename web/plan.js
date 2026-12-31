@@ -1,0 +1,57 @@
+// Suggested daily targets. Pure functions with no page access, so the service can use the same rules.
+const KCAL_PER_KG = 7700;
+const ACTIVITY = { sitting: 1.4, moving: 1.6, physical: 1.8 };
+const MIN_BMI = 18.5;
+const round = (value, step) => Math.round(value / step) * step;
+
+/** Mifflin-St Jeor resting energy, in kcal per day. */
+const restingKcal = ({ weight, height, age, sex }) =>
+  10 * weight + 6.25 * height - 5 * age + (sex === "male" ? 5 : -161);
+
+const bmi = (weight, height) => weight / (height / 100) ** 2;
+const lowestHealthyWeight = (height) => Math.ceil(MIN_BMI * (height / 100) ** 2 * 10) / 10;
+
+export function suggest(body, goal, days) {
+  const resting = restingKcal(body);
+  const daily = resting * Math.min(ACTIVITY[body.activity] + 0.025 * body.sessions, 2.2);
+  const perWeek = ((goal.weight - body.weight) / days) * 7;
+  const kcal = round(daily + (perWeek * KCAL_PER_KG) / 7, 10);
+  const protein = round((body.sessions >= 2 ? 1.8 : 1.6) * body.weight, 5);
+  const fat = round((kcal * 0.25) / 9, 5);
+  const carb = Math.max(0, round((kcal - protein * 4 - fat * 9) / 4, 5));
+  return {
+    resting: Math.round(resting),
+    daily: Math.round(daily),
+    perWeek,
+    targets: { kcal, protein, fat, carb },
+  };
+}
+
+export const kcalFromNutrients = ({ protein, fat, carb }) => protein * 4 + fat * 9 + carb * 4;
+
+/** Returns null, or the code of the first problem. The page turns codes into words. */
+export function bodyProblem(body, year) {
+  if (!(body.height >= 120 && body.height <= 230)) return { code: "height" };
+  if (!(body.weight >= 30 && body.weight <= 250)) return { code: "weight" };
+  if (!(body.birth >= 1920 && body.birth <= year)) return { code: "birth" };
+  if (year - body.birth < 18) return { code: "age" };
+  if (!body.sex) return { code: "sex" };
+  if (!body.activity) return { code: "activity" };
+  return null;
+}
+
+export function goalProblem(body, goal, days, resting, targets) {
+  if (!(goal.weight >= 30 && goal.weight <= 250)) return { code: "goalWeight" };
+  if (bmi(goal.weight, body.height) < MIN_BMI) {
+    return { code: "underweight", goal: goal.weight, lowest: lowestHealthyWeight(body.height) };
+  }
+  if (!(days >= 14)) return { code: "tooSoon" };
+  if (Object.values(targets).some((value) => !(value > 0))) return { code: "zero" };
+  if (targets.kcal < resting) return { code: "lowKcal", kcal: targets.kcal, resting };
+  return null;
+}
+
+/** Faster than this is hard to keep up and loses muscle, or adds mostly fat. */
+export function paceIsFast(perWeek, weight) {
+  return perWeek > 0 ? perWeek > weight * 0.005 : -perWeek > weight * 0.0075;
+}

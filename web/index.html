@@ -2,19 +2,21 @@
 <html lang="zh-Hant-TW" data-style="porcelain">
 <head>
 <meta charset="utf-8">
-<title>snapeat 畫面預覽</title>
-<meta name="claude:search" content="Clickable preview of a meal and nutrition tracker app in Traditional Chinese and English, with three looks to choose from: white porcelain, fresh citrus and evening dusk. A person signs in, picks a look, answers one question at a time, gets a daily plan, connects Claude, then sees today's meals, weight progress and their details. An object fills up as the day's calories are eaten. All content is sample data.">
+<title>snapeat</title>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600&family=Noto+Sans+TC:wght@400;500&display=swap">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nunito:wght@500;700;800&display=swap">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chiron+GoRound+TC:wght@400;500;700&display=swap">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,400;6..72,500&family=Noto+Serif+TC:wght@400;500&display=swap">
-<link rel="stylesheet" href="style.css">
+<link rel="icon" href="/icon-192.png">
+<link rel="apple-touch-icon" href="/icon-180.png">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="stylesheet" href="/style.css">
+<link rel="modulepreload" href="/art.js">
+<link rel="modulepreload" href="/plan.js">
+<link rel="modulepreload" href="/text.js">
 </head>
 <body>
 <header id="header"></header>
 <main id="app"></main>
 <p id="toast" role="status" hidden></p>
-<script type="module" src="app.js"></script>
+<script type="application/json" id="data">null</script>
+<script type="module" src="/app.js"></script>
 </body>
 </html>

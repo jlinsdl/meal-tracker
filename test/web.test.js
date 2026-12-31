@@ -24,6 +24,15 @@ describe("page languages", () => {
     for (const key of used) expect(TEXT.zh, key).toHaveProperty([key]);
   });
 
+  it("has words for everything the service can suggest", () => {
+    const names = [...script.matchAll(/\bsay\("(\w+)"\)/g)].map(([, name]) => name);
+    expect(names).toHaveLength(8);
+    for (const name of names) {
+      expect(TEXT.zh, name).toHaveProperty([`progress.${name}`]);
+      expect(TEXT.zh, name).toHaveProperty([`progress.${name}Text`]);
+    }
+  });
+
   it("keeps setup terms away from people", () => {
     for (const words of Object.values(TEXT))
       for (const [key, text] of Object.entries(words))

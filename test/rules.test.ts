@@ -28,6 +28,7 @@ describe("reviewWeek", () => {
   const review = (now: number, input: Partial<Parameters<typeof reviewWeek>[0]> = {}) =>
     reviewWeek({
       daysSinceStart: 30,
+      daysSinceChange: null,
       direction: "gain",
       restingKcal: 1500,
       kcalTarget: 2000,
@@ -77,6 +78,12 @@ describe("reviewWeek", () => {
   it("gives no advice in the first three weeks", () => {
     expect(review(70, { daysSinceStart: 20 }).advice).toEqual({ kind: "too_early" });
     expect(review(70, { daysSinceStart: 21 }).advice.kind).toBe("raise_target");
+  });
+
+  it("waits two weeks after a change before suggesting another", () => {
+    expect(review(70, { daysSinceChange: 13 }).advice).toEqual({ kind: "recently_changed" });
+    expect(review(70, { daysSinceChange: 14 }).advice.kind).toBe("raise_target");
+    expect(review(70.4, { daysSinceChange: 0 }).advice).toEqual({ kind: "keep" });
   });
 
   describe("when losing weight", () => {

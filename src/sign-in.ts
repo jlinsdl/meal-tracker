@@ -3,10 +3,12 @@ import {
   authorizationErrorRedirect,
   CimdFetchError,
 } from "@cloudflare/workers-oauth-provider";
+import { Actions } from "./actions";
+import { appPage } from "./app-page";
 import { randomCode } from "./auth";
 import { connectionFor, SCOPES } from "./connect";
 import { type Attempt, googleAccount, googleSignInUrl, newAttempt } from "./google";
-import { consentPage, failedPage, homePage, languageOf, notInvitedPage } from "./pages";
+import { consentPage, failedPage, languageOf, notInvitedPage } from "./pages";
 import { People } from "./people";
 import { isSameOrigin, readCookie, Sessions, writeCookie } from "./sessions";
 
@@ -30,7 +32,7 @@ export async function handleSignIn(request: Request, env: Env): Promise<Response
   switch (`${request.method} ${url.pathname}`) {
     case "GET /": {
       const caller = await sessions.find(request);
-      return homePage(caller?.language ?? language, caller !== null, url.origin);
+      return appPage(request, env, language, caller && new Actions(env.DB, caller));
     }
     case "GET /login":
       return startWebSignIn(env, url.origin, "");

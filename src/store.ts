@@ -198,15 +198,17 @@ export class Store {
       this.weights(start, end),
       this.weights(earlier, addDays(earlier, 6)),
     ]);
+    const changed = await this.kcalChangedOn(date, targets.kcal);
+    const daysSince = (day: string) => (Date.parse(date) - Date.parse(day)) / 86_400_000;
     const byDay = Map.groupBy(meals, (meal) => meal.local_date);
-    const daysSinceStart = (Date.parse(date) - Date.parse(settings.start_date)) / 86_400_000;
     return {
       from: start,
       to: end,
       weight_entries: weights.length,
       days_logged: byDay.size,
       ...reviewWeek({
-        daysSinceStart,
+        daysSinceStart: daysSince(settings.start_date),
+        daysSinceChange: changed ? daysSince(changed) : null,
         direction: directionOf(settings.start_weight_kg, settings.goal_weight_kg),
         kcalTarget: targets.kcal,
         restingKcal:
@@ -225,7 +227,7 @@ export class Store {
   }
 
   /** The targets in force on a day. Days before the first targets use the first ones. */
-  private async targetsOn(date: string): Promise<Nutrients> {
+  async targetsOn(date: string): Promise<Nutrients> {
     const row = await this.db
       .prepare(
         `SELECT kcal, protein_g, fat_g, carb_g FROM targets WHERE user_id = ?1
@@ -237,6 +239,19 @@ export class Store {
     return row;
   }
 
+  /** The day the kcal target in force on `date` replaced a different one. Null if it never did. */
+  private async kcalChangedOn(date: string, kcal: number): Promise<string | null> {
+    const row = await this.db
+      .prepare(
+        `SELECT min(from_date) AS changed FROM targets
+         WHERE user_id = ?1 AND from_date <= ?2 AND from_date >
+           (SELECT max(from_date) FROM targets WHERE user_id = ?1 AND from_date <= ?2 AND kcal <> ?3)`,
+      )
+      .bind(this.userId, date, kcal)
+      .first<{ changed: string | null }>();
+    return row?.changed ?? null;
+  }
+
   private profile() {
     return this.db
       .prepare("SELECT height_cm, birth_year, sex FROM profiles WHERE user_id = ?")
@@ -244,14 +259,19 @@ export class Store {
       .first<{ height_cm: number; birth_year: number; sex: "female" | "male" }>();
   }
 
-  private async weights(from: string, to: string): Promise<number[]> {
+  async weighings(from: string, to: string) {
     const { results } = await this.db
       .prepare(
-        "SELECT weight_kg FROM weights WHERE user_id = ? AND local_date BETWEEN ? AND ? ORDER BY local_date",
+        `SELECT local_date AS date, weight_kg FROM weights
+         WHERE user_id = ? AND local_date BETWEEN ? AND ? ORDER BY local_date`,
       )
       .bind(this.userId, from, to)
-      .all<{ weight_kg: number }>();
-    return results.map((row) => row.weight_kg);
+      .all<{ date: string; weight_kg: number }>();
+    return results;
+  }
+
+  private async weights(from: string, to: string): Promise<number[]> {
+    return (await this.weighings(from, to)).map((row) => row.weight_kg);
   }
 
   private async dateOf(moment: Date): Promise<string> {

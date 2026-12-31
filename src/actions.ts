@@ -2,11 +2,12 @@ import type { z } from "zod";
 import { Account, PlanProblem } from "./account";
 import type { Caller } from "./auth";
 import { addDays, localTime, mealTypeAt } from "./day";
-import { MIN_ENTRIES_PER_WEEK } from "./rules";
+import { MIN_ENTRIES_PER_WEEK, sumNutrients } from "./rules";
 import type { mealChanges, newMeal, planInput, preferences } from "./schema";
 import { type Meal, Store } from "./store";
 
 const MAX_RANGE_DAYS = 92;
+const WEIGHT_CHART_DAYS = 28;
 const CLOCK_SLACK_MS = 10 * 60_000;
 
 /** A problem the caller can fix. The message is written for the agent or app that called. */
@@ -105,6 +106,46 @@ export class Actions {
   async getWeek(date?: string) {
     await this.settings();
     return this.store.weekReview(date ?? (await this.today()));
+  }
+
+  /** Everything the page shows. `log` is null until the person has made a plan. */
+  async getOverview() {
+    const account = await this.account.read();
+    if (!account.goal || !account.targets) return { ...account, log: null };
+    const { timezone } = account.goal;
+    const today = await this.store.today();
+    const week = Array.from({ length: 7 }, (_, i) => addDays(today, i - 6));
+    const [meals, weights, review] = await Promise.all([
+      this.store.listMeals(addDays(today, -6), today),
+      this.store.weighings(addDays(today, 1 - WEIGHT_CHART_DAYS), today),
+      this.latestReview(today),
+    ]);
+    const byDay = Map.groupBy(meals, (meal) => meal.local_date);
+    const log = {
+      today,
+      meals: (byDay.get(today) ?? []).map((meal) => present(meal, timezone)),
+      days: week.map((date) => {
+        const eaten = byDay.get(date) ?? [];
+        return { date, meals: eaten.length, ...sumNutrients(eaten) };
+      }),
+      weights,
+      review,
+    };
+    return { ...account, log };
+  }
+
+  /** Early in a week there is too little to go on, so last week's advice stays while it applies. */
+  private async latestReview(today: string) {
+    const current = await this.store.weekReview(today);
+    if (current.advice.kind !== "not_enough_data") return current;
+    const lastWeek = addDays(current.from, -1);
+    const [last, targets, lastTargets] = await Promise.all([
+      this.store.weekReview(lastWeek),
+      this.store.targetsOn(today),
+      this.store.targetsOn(lastWeek),
+    ]);
+    const applies = last.advice.kind !== "not_enough_data" && targets.kcal === lastTargets.kcal;
+    return applies ? last : current;
   }
 
   getAccount() {

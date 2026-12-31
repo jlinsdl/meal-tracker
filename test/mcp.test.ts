@@ -86,7 +86,7 @@ it("tells the assistant when to log and how to reply", async () => {
     capabilities: {},
     clientInfo: { name: "test", version: "1" },
   });
-  expect(result?.serverInfo?.name).toBe("meal-tracker");
+  expect(result?.serverInfo?.name).toBe("snapeat");
   expect(result?.instructions).toContain("a photo of food with no text");
   expect(result?.instructions).toContain("Do not suggest what to eat for the next meal");
 });

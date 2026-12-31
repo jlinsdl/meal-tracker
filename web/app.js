@@ -9,7 +9,7 @@ const MACROS = ["protein", "carb", "fat"];
 const STYLES = ["porcelain", "citrus", "dusk"];
 const SETUP = ["look", "body", "about", "activity", "workouts", "goal", "plan", "connect"];
 const PAGES = ["today", "progress", "me"];
-const ADDRESS = "https://meal-tracker.example/mcp";
+const ADDRESS = "https://snapeat.example/mcp";
 const MONTHS = [3, 6, 12];
 const EXTRA_KCAL = 150;
 
@@ -74,7 +74,7 @@ const fresh = () => ({
 let state = fresh();
 
 /* Language and style are remembered on this device */
-const SAVED = { language: "meal-tracker-language", style: "meal-tracker-style" };
+const SAVED = { language: "snapeat-language", style: "snapeat-style" };
 function remembered(name) {
   try {
     return localStorage.getItem(SAVED[name]);
@@ -382,7 +382,7 @@ function render() {
   document.documentElement.dataset.style = style;
   document.body.dataset.screen = isPage || screen === "welcome" ? screen : "setup";
   $("header").innerHTML =
-    `<a class="brand" href="#${state.onboarded ? "today" : "welcome"}">Meal Tracker</a>${isPage ? `<nav aria-label="${t("nav.label")}">${PAGES.map((name) => `<a id="nav-${name}" href="#${name}"${name === screen ? ' aria-current="page"' : ""}>${icon(name)}${t(`nav.${name}`)}</a>`).join("")}</nav>` : ""}<button type="button" class="text" id="language" lang="${language === "zh" ? "en" : "zh-Hant-TW"}">${language === "zh" ? "English" : "中文"}</button>`;
+    `<a class="brand" href="#${state.onboarded ? "today" : "welcome"}">snapeat</a>${isPage ? `<nav aria-label="${t("nav.label")}">${PAGES.map((name) => `<a id="nav-${name}" href="#${name}"${name === screen ? ' aria-current="page"' : ""}>${icon(name)}${t(`nav.${name}`)}</a>`).join("")}</nav>` : ""}<button type="button" class="text" id="language" lang="${language === "zh" ? "en" : "zh-Hant-TW"}">${language === "zh" ? "English" : "中文"}</button>`;
   $("app").innerHTML = SETUP.includes(screen)
     ? setup(screen)
     : { welcome, today, progress, me }[screen](demo);

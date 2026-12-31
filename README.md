@@ -1,4 +1,4 @@
-# Meal Tracker
+# snapeat
 
 把餐點照片傳給 AI agent，由它估算營養並記錄，再回覆今天離目標還差多少。
 agent 可以更換；資料存在自己的 Cloudflare 帳號。開發中。

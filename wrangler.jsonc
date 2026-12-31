@@ -1,5 +1,6 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
+  // These two names stay as they were: changing them would move the service and its data.
   "name": "meal-tracker",
   "main": "src/index.ts",
   "compatibility_date": "2026-12-01",

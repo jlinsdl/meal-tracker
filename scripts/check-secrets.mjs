@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 
 const RULES = [
-  ["meal-tracker key", /\bmt_[A-Za-z0-9_-]{30,}/],
+  ["snapeat key", /\bmt_[A-Za-z0-9_-]{30,}/],
   ["Anthropic key", /\bsk-ant-[A-Za-z0-9_-]{10,}/],
   ["generic secret key", /\bsk-[A-Za-z0-9]{20,}/],
   ["GitHub token", /\b(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,})/],

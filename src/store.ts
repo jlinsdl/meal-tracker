@@ -353,6 +353,21 @@ export class Store {
     return row;
   }
 
+  /** Works like `targetsOn`, for many days at once. */
+  async targetHistory(): Promise<(date: string) => Nutrients> {
+    const { results } = await this.db
+      .prepare(
+        `SELECT from_date, kcal, protein_g, fat_g, carb_g FROM targets
+         WHERE user_id = ? ORDER BY from_date DESC`,
+      )
+      .bind(this.userId)
+      .all<Nutrients & { from_date: string }>();
+    const rows = results.map(({ from_date, ...targets }) => ({ from_date, targets }));
+    const first = rows.at(-1);
+    if (!first) throw new Error("settings_missing");
+    return (date) => (rows.find((row) => row.from_date <= date) ?? first).targets;
+  }
+
   /** The day the kcal target in force on `date` replaced a different one. Null if it never did. */
   private async kcalChangedOn(date: string, kcal: number): Promise<string | null> {
     const row = await this.db

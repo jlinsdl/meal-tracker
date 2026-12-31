@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
-import script from "../web/app.js?raw";
+import app from "../web/app.js?raw";
 import { dish } from "../web/art.js";
+import insights from "../web/insights.js?raw";
 import { bodyProblem, goalProblem, suggest } from "../web/plan.js";
 import { TEXT } from "../web/text.js";
 
+const script = app + insights;
 const body = { height: 165, weight: 58, age: 29, sex: "female", activity: "sitting", sessions: 3 };
 
 describe("page languages", () => {

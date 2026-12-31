@@ -1,4 +1,6 @@
 import { dish, googleMark, icon, lunchBox } from "./art.js";
+import { asDate, byName, mean, safe, show, UNITS, whole } from "./format.js";
+import { choosePoint, insightsPage } from "./insights.js";
 import {
   bodyProblem,
   goalProblem,
@@ -13,13 +15,12 @@ import { TEXT } from "./text.js";
 
 const $ = (id) => document.getElementById(id);
 const DAY = 86_400_000;
-const UNITS = { kcal: "kcal", protein: "g", carb: "g", fat: "g" };
 const MACROS = ["protein", "carb", "fat"];
 const STYLES = ["porcelain", "citrus", "dusk"];
 const SETUP = ["look", "body", "about", "activity", "workouts", "goal", "plan", "meals", "connect"];
 // The answers a plan is made from, in the order they are asked.
 const QUESTIONS = ["body", "about", "activity", "workouts", "goal"];
-const PAGES = ["today", "progress", "me"];
+const PAGES = ["today", "progress", "insights", "me"];
 const MAIN_MEALS = ["breakfast", "lunch", "dinner"];
 const MEAL_TYPES = [...MAIN_MEALS, "snack"];
 // The most the service accepts for one meal
@@ -37,15 +38,10 @@ const FONTS = {
   dusk: [SANS, "Newsreader:opsz,wght@6..72,400;6..72,500&family=Noto+Serif+TC:wght@400;500"],
 };
 
-const whole = (value) => Math.round(value).toLocaleString("en-US");
-const show = (value, unit) => `${whole(value)} ${unit}`;
 const dayText = (date, options) => new Intl.DateTimeFormat(t("locale"), options).format(date);
 // Meal names come from the person's agent, so they are never used as markup.
-const safe = (text) => text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-const mean = (values) => values.reduce((sum, value) => sum + value, 0) / values.length;
 
 /* Dates travel as YYYY-MM-DD. Noon keeps them on the same day in every time zone. */
-const asDate = (day) => new Date(`${day}T12:00`);
 const asDay = (date) => date.toLocaleDateString("sv-SE");
 const daysBetween = (from, to) => (Date.parse(to) - Date.parse(from)) / DAY;
 /** Where the person's day starts later than midnight, only the service knows what today is. */
@@ -66,19 +62,23 @@ let settingUp = false;
 let cameFrom = "me";
 let problem = null;
 let saving = false;
-const view = { nutrient: "kcal", day: 6, adjusting: false };
+const view = {
+  nutrient: "kcal",
+  day: 6,
+  adjusting: false,
+  range: 30,
+  trend: "kcal",
+  point: null,
+};
 /* The day being looked back on, as the service keeps it, and the meal being changed */
 let record = null;
 let loading = null;
 let edit = null;
 let mealFrom = "today";
+/* What the records say over a longer time */
+let analysis = null;
+let analysing = null;
 
-const byName = ({ kcal, protein_g, carb_g, fat_g }) => ({
-  kcal,
-  protein: protein_g,
-  carb: carb_g,
-  fat: fat_g,
-});
 const savedTargets = () => byName(account.targets);
 const hasPlan = () => Boolean(account.goal && account.targets);
 function newDraft() {
@@ -201,6 +201,7 @@ async function change(work, done, undo) {
   } finally {
     saving = false;
   }
+  analysis = null;
   toast(done, undo);
   try {
     account = await call("GET", "overview");
@@ -226,10 +227,32 @@ async function loadDay(date) {
   loading = null;
   if (place() === `day-${date}`) refresh();
 }
+async function loadInsights() {
+  const { range } = view;
+  if (analysing === range) return;
+  analysing = range;
+  let latest;
+  try {
+    latest = await call("GET", `insights?days=${range}`);
+  } catch {
+    latest = { range, failed: true };
+  }
+  if (analysing === range) analysing = null;
+  // Another range may have been chosen meanwhile.
+  if (view.range !== range || JSON.stringify(latest) === JSON.stringify(analysis)) return;
+  analysis = latest;
+  if (place() === "insights") refresh();
+}
+function insights() {
+  const ready = analysis?.range === view.range;
+  if (!ready) loadInsights();
+  return insightsPage(ready ? analysis : null, view, { t, dayText });
+}
 /** Meals are logged in another app, so look for new ones when the person comes back. */
 async function update() {
   if (!account) return;
   if (place().startsWith("day-")) return loadDay(record?.date ?? today());
+  if (place() === "insights") return loadInsights();
   if (!PAGES.includes(place())) return;
   try {
     const latest = await call("GET", "overview");
@@ -786,6 +809,7 @@ function draw() {
     welcome,
     today: todayPage,
     progress: progressPage,
+    insights,
     me: mePage,
     day: dayPage,
     meal: mealPage,
@@ -879,6 +903,7 @@ const actions = {
   },
   retry() {
     record = null;
+    analysis = null;
     refresh();
   },
   reset() {
@@ -915,7 +940,7 @@ document.addEventListener("click", (event) => {
   const button = event.target.closest("button");
   if (!button) return;
   const { add, key, pick: picked, value, day, nutrient, styleName } = button.dataset;
-  const { habit, ask, choose, mark } = button.dataset;
+  const { habit, ask, choose, mark, range, trend } = button.dataset;
   if (actions[button.id]) actions[button.id](button);
   else if (styleName) {
     style = styleName;
@@ -952,9 +977,20 @@ document.addEventListener("click", (event) => {
   } else if (nutrient) {
     view.nutrient = nutrient;
     refresh();
+  } else if (range) {
+    view.range = Number(range);
+    view.point = null;
+    refresh();
+  } else if (trend) {
+    view.trend = trend;
+    refresh();
   }
 });
 document.addEventListener("input", ({ target }) => {
+  if (target.id === "point") {
+    view.point = Number(target.value);
+    choosePoint(target);
+  }
   if (target.dataset.field) {
     problem = null;
     edit.value[target.dataset.field] = target.value;
@@ -990,6 +1026,7 @@ addEventListener("hashchange", ({ oldURL }) => {
   if (from && place().startsWith("meal-") && !from.startsWith("meal-")) mealFrom = from;
   // Meals may have been logged elsewhere since the day was last read.
   if (place().startsWith("day-") && !from.startsWith("meal-")) record = null;
+  if (place() === "insights" && analysis) loadInsights();
   document.body.classList.remove("still");
   problem = null;
   draw();

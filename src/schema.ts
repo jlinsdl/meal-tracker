@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { INSIGHT_RANGES } from "./insights";
 import { MAIN_MEALS } from "./rules";
 
 const kcal = z.number().min(0).max(5000).describe("Energy of the whole portion eaten, in kcal");
@@ -78,6 +79,8 @@ export const mealChanges = z.strictObject({
 export const weight = z.strictObject({
   weight_kg: z.number().min(30).max(250).describe("Body weight in kg"),
 });
+
+export const insightRange = z.coerce.number().pipe(z.literal([...INSIGHT_RANGES]));
 
 export const dayMark = z.strictObject({
   complete: z

@@ -1193,3 +1193,302 @@ main p a {
 #toast:has(button) {
   padding-block: 14px;
 }
+
+/* Habits over a longer time */
+.tabs button {
+  white-space: nowrap;
+}
+@media (max-width: 480px) {
+  .tabs {
+    gap: 0;
+  }
+}
+.hero .tabs {
+  margin-bottom: 8px;
+}
+.findings {
+  display: grid;
+  gap: 14px;
+  margin-top: 8px;
+  padding-top: 20px;
+  border-top: 1px solid var(--line);
+}
+.findings li {
+  display: grid;
+}
+.findings span {
+  color: var(--soft);
+  font-size: 15px;
+}
+.insights {
+  gap: 48px;
+}
+[data-style="citrus"] .insights,
+[data-style="dusk"] .insights {
+  gap: 16px;
+}
+.insights h3 {
+  margin: 10px 0 0;
+  font: var(--bold) 16px / 1.4 var(--title);
+}
+.meter {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--track);
+}
+.meter i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+}
+.averages {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 26px 24px;
+}
+.averages > div {
+  display: grid;
+  gap: 4px;
+  align-content: start;
+}
+.averages dt,
+.averages dd,
+.averages small {
+  color: var(--soft);
+}
+.averages b {
+  color: var(--ink);
+  font-size: 24px;
+}
+.averages .meter {
+  position: relative;
+  margin-block: 4px;
+}
+/* The goal: a small mark across the meter */
+.averages .meter::after {
+  content: "";
+  position: absolute;
+  left: 80%;
+  inset-block: -4px;
+  width: 2px;
+  background: var(--ink);
+}
+.trend {
+  position: relative;
+  display: grid;
+  gap: 12px;
+}
+.bars {
+  position: relative;
+  display: flex;
+  gap: 2px;
+  align-items: end;
+  height: 190px;
+}
+.bars > i {
+  flex: 1;
+  border-radius: 3px 3px 0 0;
+  background: var(--accent-soft);
+}
+.bars > .on {
+  background: var(--accent);
+}
+.bars > .partial {
+  background: none;
+  box-shadow: inset 0 0 0 1px var(--accent-soft);
+}
+.bars > .partial.on {
+  box-shadow: inset 0 0 0 1.5px var(--accent);
+}
+.target.plain {
+  bottom: 0;
+}
+.target.plain span {
+  padding-inline: 6px 0;
+}
+.line {
+  position: relative;
+  height: 80px;
+}
+.line svg {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+}
+.line path {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+.line i {
+  position: absolute;
+  width: 6px;
+  height: 6px;
+  margin: -3px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.line .on {
+  width: 12px;
+  height: 12px;
+  margin: -6px;
+}
+/* An invisible slider over both charts: touch or drag to see a day */
+#point {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+  touch-action: pan-y;
+}
+.trend:has(#point:focus-visible) {
+  outline: 3px solid var(--accent);
+  outline-offset: 4px;
+}
+.ends {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  color: var(--soft);
+  font-size: 14px;
+}
+.ends b {
+  color: var(--ink);
+}
+.weekdays {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+  height: 200px;
+  color: var(--soft);
+  font-size: 14px;
+  text-align: center;
+}
+.weekdays li {
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  gap: 4px;
+}
+.weekdays small {
+  color: var(--ink);
+  font-size: 13px;
+}
+.weekdays span {
+  display: flex;
+  align-items: end;
+  justify-content: center;
+}
+.weekdays i {
+  width: 18px;
+  border-radius: 4px 4px 0 0;
+  background: var(--accent-soft);
+}
+.bymeal {
+  display: grid;
+  gap: 20px;
+}
+.bymeal li {
+  display: grid;
+  gap: 6px;
+}
+.bymeal p {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  color: var(--soft);
+  font-size: 15px;
+}
+.bymeal b {
+  color: var(--ink);
+}
+.facts > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding-block: 11px;
+  border-bottom: 1px solid var(--line);
+}
+.facts > div:last-child {
+  border: 0;
+}
+.facts dt {
+  color: var(--soft);
+}
+.facts dt a {
+  color: var(--ink);
+  text-underline-offset: 3px;
+}
+.facts dt small {
+  display: block;
+}
+.facts dd {
+  font-weight: var(--bold);
+  white-space: nowrap;
+}
+.calendar {
+  display: grid;
+  grid-template-rows: repeat(7, auto);
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 22px);
+  gap: 3px;
+}
+.dated {
+  display: grid;
+  gap: 8px;
+  width: fit-content;
+  max-width: 100%;
+}
+.calendar i,
+.legend i {
+  aspect-ratio: 1;
+  border-radius: 22%;
+  background: var(--accent);
+}
+.calendar .partial,
+.legend .partial {
+  background: none;
+  box-shadow: inset 0 0 0 1.5px var(--accent-soft);
+}
+.calendar .none,
+.legend .none {
+  background: var(--track);
+}
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  color: var(--soft);
+  font-size: 14px;
+}
+.legend span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.legend i {
+  width: 12px;
+}
+@media (min-width: 720px) {
+  .insights {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 64px;
+  }
+  .insights .wide {
+    grid-column: 1 / -1;
+  }
+  .insights .tall {
+    grid-row: span 2;
+  }
+  .averages {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .bars {
+    gap: 4px;
+  }
+}

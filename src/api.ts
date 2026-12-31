@@ -1,6 +1,15 @@
 import { z } from "zod";
 import { ActionError, type Actions } from "./actions";
-import { date, dayMark, mealChanges, newMeal, planInput, preferences, weight } from "./schema";
+import {
+  date,
+  dayMark,
+  insightRange,
+  mealChanges,
+  newMeal,
+  planInput,
+  preferences,
+  weight,
+} from "./schema";
 
 const PREFIX = "/api/v1/";
 export const MAX_BODY_BYTES = 64 * 1024;
@@ -60,6 +69,8 @@ async function route(request: Request, actions: Actions): Promise<Response> {
       }
       case "GET overview":
         return Response.json(await actions.getOverview());
+      case "GET insights":
+        return Response.json(await actions.getInsights(insightRange.parse(query("days"))));
       case "GET status":
         return Response.json(await actions.getStatus(date.optional().parse(query("date"))));
       case "GET meals":

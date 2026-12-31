@@ -58,7 +58,7 @@ describe("plan", () => {
     const fresh = account("2026-03-10", "new");
     expect(await fresh.read()).toEqual({
       language: "zh",
-      look: "porcelain",
+      look: "orbit",
       usual_meals: null,
       ask_missed: true,
       profile: null,
@@ -205,7 +205,7 @@ describe("over HTTP", () => {
     });
     expect((await send(OTHER_KEY, "GET", "me")).body).toMatchObject({
       language: "zh",
-      look: "porcelain",
+      look: "orbit",
     });
     expect((await send(WRITE_KEY, "PATCH", "me", { look: "neon" })).status).toBe(400);
   });
@@ -213,6 +213,6 @@ describe("over HTTP", () => {
   it("does not let a read-only key change anything", async () => {
     expect((await send(READ_KEY, "PATCH", "me", { look: "dusk" })).status).toBe(403);
     expect((await send(READ_KEY, "PUT", "plan", { ...input, goal_date })).status).toBe(403);
-    expect((await account("2026-03-10", OTHER).read()).look).toBe("porcelain");
+    expect((await account("2026-03-10", OTHER).read()).look).toBe("orbit");
   });
 });

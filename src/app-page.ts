@@ -36,7 +36,7 @@ export async function appPage(
     .on("html", {
       element(html) {
         html.setAttribute("lang", (overview?.language ?? language) === "zh" ? "zh-Hant-TW" : "en");
-        html.setAttribute("data-style", overview?.look ?? "porcelain");
+        html.setAttribute("data-style", overview?.look ?? "orbit");
       },
     })
     .on("#data", {

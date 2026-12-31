@@ -92,7 +92,7 @@ export const dayMark = z.strictObject({
 
 export const preferences = z.strictObject({
   language: z.enum(["zh", "en"]).optional(),
-  look: z.enum(["porcelain", "citrus", "dusk"]).optional(),
+  look: z.enum(["orbit", "painted", "citrus", "dusk"]).optional(),
   /** Empty when the person has no usual meals. Then no day is taken to be incomplete. */
   usual_meals: z
     .array(z.enum(MAIN_MEALS))

@@ -40,7 +40,18 @@ it("gives everything from the one-person version to the owner, unchanged", async
   expect(await all("SELECT * FROM settings")).toEqual([{ ...settings, user_id: owner?.id }]);
 
   // Targets then move to their own table and count from the first day.
+  await applyD1Migrations(env.OLD_DB, env.TEST_MIGRATIONS.slice(0, 6));
+  await env.OLD_DB.prepare(
+    "INSERT INTO users (id, look, created_at) VALUES ('friend', 'dusk', '2026-02-01')",
+  ).run();
+  const meals = await all("SELECT * FROM meals");
   await applyD1Migrations(env.OLD_DB, env.TEST_MIGRATIONS);
+  // Orbit takes the place of Porcelain. Any other choice stays, and so does every record.
+  expect(await all("SELECT role, look FROM users ORDER BY role")).toEqual([
+    { role: "member", look: "dusk" },
+    { role: "owner", look: "orbit" },
+  ]);
+  expect(await all("SELECT * FROM meals")).toEqual(meals);
   const { kcal_target, protein_target_g, fat_target_g, carb_target_g, ...goal } = settings;
   expect(await all("SELECT * FROM settings")).toEqual([{ ...goal, user_id: owner?.id }]);
   expect(await all("SELECT * FROM targets")).toEqual([

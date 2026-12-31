@@ -25,6 +25,8 @@ npm run check   # 合併前的全部檢查
 
 `web/` 是使用者看到的頁面，由同一個服務提供。登入後首頁直接帶著本人的紀錄；沒登入只會看到歡迎畫面。
 
+「手繪」風格的插圖放在 `web/painted/`，由 `python scripts/paint.py web/painted` 畫出來（需要 numpy、scipy、Pillow）。
+
 ## 流程
 
 1. 從 `main` 開分支：`feat/…`、`fix/…`、`chore/…`、`docs/…`。

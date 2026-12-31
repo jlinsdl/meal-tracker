@@ -83,7 +83,7 @@ describe("page languages", () => {
 
 describe("pictures", () => {
   it("draws every style from empty to full", () => {
-    for (const style of ["porcelain", "citrus", "dusk"])
+    for (const style of ["orbit", "painted", "citrus", "dusk"])
       for (const share of [0, 0.05, 0.5, 1])
         expect(dish(style, share)).not.toMatch(/undefined|NaN/);
   });
@@ -105,11 +105,11 @@ describe("suggested targets", () => {
 });
 
 describe("choosing a look", () => {
-  it("offers all three, during setup and later", () => {
+  it("offers every one, during setup and later", () => {
     expect(script).toMatch(/SETUP = \["look"/);
     expect(script).toMatch(/\["look", t\("me\.look"\)/);
     for (const words of Object.values(TEXT))
-      for (const style of ["porcelain", "citrus", "dusk"])
+      for (const style of ["orbit", "painted", "citrus", "dusk"])
         expect(words[`style.${style}`]).toBeTruthy();
   });
 });

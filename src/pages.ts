@@ -1,9 +1,8 @@
 import type { ConsentDescription } from "@cloudflare/workers-oauth-provider";
 import { googleMark } from "../web/art.js";
-import { TEXT } from "../web/text.js";
 import type { Language } from "./auth";
 
-/** Words only these pages use. The rest are shared with the app in web/text.js. */
+/** Words for signing in and connecting an app. The app has its own in web/text.js. */
 const WORDS = {
   zh: {
     allowTitle: (app: string) => `讓 ${app} 幫你記錄飲食？`,
@@ -18,7 +17,6 @@ const WORDS = {
     failedTitle: "登入沒有完成",
     failedText: "頁面可能放太久了，再試一次就好。如果是從 Claude 過來的，請回到 Claude 重新連接。",
     again: "再試一次",
-    signedInTitle: "登入成功",
   },
   en: {
     allowTitle: (app: string) => `Let ${app} keep your meal log?`,
@@ -35,7 +33,6 @@ const WORDS = {
     failedText:
       "The page may have been open too long. Please try again. If you came from Claude, connect again from there.",
     again: "Try again",
-    signedInTitle: "You are signed in",
   },
 };
 
@@ -109,22 +106,5 @@ export function failedPage(language: Language, headers?: Headers) {
     `<p>${words.failedText}</p><a class="button" href="/login">${words.again}</a>`,
     400,
     headers,
-  );
-}
-
-export function homePage(language: Language, signedIn: boolean, origin: string) {
-  const text = TEXT[language];
-  if (!signedIn) {
-    return page(
-      language,
-      text["welcome.title"],
-      `<p>${text["welcome.lead"]}</p><a class="button" href="/login">${googleMark}${text["welcome.google"]}</a><p class="fine" style="margin-top:20px">${text["welcome.privacy"]}<br>${text["welcome.invite"]}</p>`,
-    );
-  }
-  return page(
-    language,
-    WORDS[language].signedInTitle,
-    `<p>${text["connect.title"]}</p><ol><li>${text["connect.one"]}<code>${escapeHtml(origin)}/mcp</code></li><li>${text["connect.two"]}<a class="button" href="https://claude.ai/customize/connectors" target="_blank" rel="noopener">${text["connect.open"]}</a></li><li>${text["connect.three"]}</li></ol>
-    <form method="post" action="/logout"><button class="plain">${text["me.signOut"]}</button></form>`,
   );
 }

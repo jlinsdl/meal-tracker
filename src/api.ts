@@ -49,6 +49,8 @@ async function route(request: Request, actions: Actions): Promise<Response> {
         const { weight_kg } = weight.parse(await readJson(request));
         return Response.json(await actions.logWeight(weight_kg, day));
       }
+      case "GET overview":
+        return Response.json(await actions.getOverview());
       case "GET status":
         return Response.json(await actions.getStatus(date.optional().parse(query("date"))));
       case "GET meals":

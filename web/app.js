@@ -15,126 +15,201 @@ const UNITS = { kcal: "kcal", protein: "g", carb: "g", fat: "g" };
 const MACROS = ["protein", "carb", "fat"];
 const STYLES = ["porcelain", "citrus", "dusk"];
 const SETUP = ["look", "body", "about", "activity", "workouts", "goal", "plan", "connect"];
+// The answers a plan is made from, in the order they are asked.
+const QUESTIONS = ["body", "about", "activity", "workouts", "goal"];
 const PAGES = ["today", "progress", "me"];
-const ADDRESS = "https://snapeat.example/mcp";
 const MONTHS = [3, 6, 12];
-const EXTRA_KCAL = 150;
+const CHART_DAYS = 28;
+const ADDRESS = `${location.origin}/mcp`;
+// Where + and − start when nothing has been filled in yet.
+const START = { height: 165, weight: 60, birth: 1995, goalWeight: 60 };
+const GOOGLE_FONTS = "https://fonts.googleapis.com/css2?display=swap&family=";
+const SANS = "Hanken+Grotesk:wght@400;500;600&family=Noto+Sans+TC:wght@400;500";
+const FONTS = {
+  porcelain: [SANS],
+  citrus: ["Nunito:wght@500;700;800", "Chiron+GoRound+TC:wght@400;500;700"],
+  dusk: [SANS, "Newsreader:opsz,wght@6..72,400;6..72,500&family=Noto+Serif+TC:wght@400;500"],
+};
 
 const whole = (value) => Math.round(value).toLocaleString("en-US");
 const show = (value, unit) => `${whole(value)} ${unit}`;
 const dayText = (date, options) => new Intl.DateTimeFormat(t("locale"), options).format(date);
-const noon = (offset = 0) => {
-  const date = new Date();
-  date.setHours(12, 0, 0, 0);
-  date.setDate(date.getDate() + offset);
-  return date;
-};
-// Meal names come from the user's agent, so they are never used as markup.
+// Meal names come from the person's agent, so they are never used as markup.
 const safe = (text) => text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+const mean = (values) => values.reduce((sum, value) => sum + value, 0) / values.length;
 
-/* Sample person and records. The real page loads these from the service. */
-const SAMPLE = {
-  meals: [
-    {
-      time: "08:10",
-      type: { zh: "早餐", en: "Breakfast" },
-      name: { zh: "鮪魚蛋餅、無糖豆漿", en: "Tuna egg crepe, soy milk" },
-      kcal: 430,
-      protein: 25,
-      fat: 17,
-      carb: 43,
-    },
-    {
-      time: "12:35",
-      type: { zh: "午餐", en: "Lunch" },
-      name: { zh: "雞腿便當，飯半碗", en: "Chicken leg lunch box" },
-      kcal: 640,
-      protein: 31,
-      fat: 28,
-      carb: 66,
-    },
-  ],
-  over: {
-    time: "15:20",
-    type: { zh: "點心", en: "Snack" },
-    name: { zh: "炸雞排、珍珠奶茶", en: "Fried chicken, bubble tea" },
-    kcal: 1180,
-    protein: 42,
-    fat: 44,
-    carb: 148,
-  },
-  // The six days before today, as shares of the target. One day has no records.
-  week: { kcal: [0.92, 1.01, 0, 0.96, 1.04, 0.88], protein: [0.88, 1.03, 0, 0.96, 1.07, 0.84] },
-  // Three weigh-ins a week for four weeks, as kg moved toward the goal.
-  moved: [0, -0.2, 0.2, 0.1, 0.3, 0.2, 0.2, 0.5, 0.4, 0.4, 0.6, 0.5],
-  stuck: [0, -0.1, 0.1, 0.2, 0.1, 0.2, 0.1, 0.2, 0.1, 0.2, 0.1, 0.2],
-};
-const fresh = () => ({
-  onboarded: false,
-  body: { height: 165, weight: 58, birth: 1997, sex: "female", activity: "sitting", sessions: 3 },
-  goal: { weight: 62, months: 6 },
-  custom: {},
-  week: "kcal",
-  day: 6,
-  adjusting: false,
-});
-let state = fresh();
-
-/* Language and style are remembered on this device */
-const SAVED = { language: "snapeat-language", style: "snapeat-style" };
-function remembered(name) {
-  try {
-    return localStorage.getItem(SAVED[name]);
-  } catch {
-    return null; // Storage can be blocked. The defaults are used instead.
-  }
-}
-function remember(name, value) {
-  try {
-    localStorage.setItem(SAVED[name], value);
-  } catch {
-    // Storage can be blocked. The choice then lasts until the page is closed.
-  }
-}
-let language = remembered("language");
-if (!(language in TEXT)) language = navigator.language.toLowerCase().startsWith("zh") ? "zh" : "en";
-let style = remembered("style");
-if (!STYLES.includes(style)) style = "porcelain";
-function t(key, ...values) {
-  const text = TEXT[language][key];
-  return typeof text === "function" ? text(...values) : text;
-}
-
-function goalDate() {
-  const date = noon();
+/* Dates travel as YYYY-MM-DD. Noon keeps them on the same day in every time zone. */
+const asDate = (day) => new Date(`${day}T12:00`);
+const asDay = (date) => date.toLocaleDateString("sv-SE");
+const daysBetween = (from, to) => (Date.parse(to) - Date.parse(from)) / DAY;
+/** Where the person's day starts later than midnight, only the service knows what today is. */
+const today = () => account.log?.today ?? asDay(new Date());
+function inMonths(count) {
+  const date = asDate(today());
   const day = date.getDate();
-  date.setMonth(date.getMonth() + state.goal.months);
+  date.setMonth(date.getMonth() + count);
   if (date.getDate() !== day) date.setDate(0); // 31 December plus 6 months is 30 June
-  return date;
+  return asDay(date);
+}
+
+/* The person's records, as the service keeps them. Null when nobody is signed in. */
+let account = JSON.parse($("data").textContent);
+/* Answers that have not been saved yet */
+let draft;
+let settingUp = false;
+let cameFrom = "me";
+let problem = null;
+let saving = false;
+const view = { nutrient: "kcal", day: 6, adjusting: false };
+
+const byName = ({ kcal, protein_g, carb_g, fat_g }) => ({
+  kcal,
+  protein: protein_g,
+  carb: carb_g,
+  fat: fat_g,
+});
+const savedTargets = () => byName(account.targets);
+const hasPlan = () => Boolean(account.goal && account.targets);
+function newDraft() {
+  const { profile, goal } = account;
+  return {
+    body: {
+      height: profile?.height_cm ?? null,
+      weight: account.weight_kg,
+      birth: profile?.birth_year ?? null,
+      sex: profile?.sex ?? "",
+      activity: profile?.activity ?? "",
+      sessions: profile?.sessions ?? null,
+    },
+    goal: { weight: goal?.goal_weight_kg ?? null, date: goal?.goal_date ?? inMonths(6) },
+    custom: hasPlan() ? savedTargets() : {},
+  };
 }
 function plan() {
-  const { body, goal, custom } = state;
-  const age = new Date().getFullYear() - body.birth;
-  const days = Math.round((goalDate() - noon()) / DAY);
+  const { body, goal, custom } = draft;
+  const age = Number(today().slice(0, 4)) - body.birth;
+  const days = daysBetween(today(), goal.date);
   const result = suggest({ ...body, age }, goal, days);
   return {
     ...result,
-    age,
     days,
     suggested: result.targets,
     targets: { ...result.targets, ...custom },
   };
 }
 
-/* Where we are: #body … #connect, #today, #progress, #me. A suffix such as #today-empty shows another case. */
-const place = () => {
-  const [screen, demo] = location.hash.slice(1).split("-");
-  return SETUP.includes(screen) || PAGES.includes(screen)
-    ? { screen, demo }
-    : { screen: "welcome" };
-};
+/* The language can be chosen before signing in, so this device remembers it */
+const LANGUAGE = "snapeat-language";
+const NOT_NOW = "snapeat-not-now";
+function remembered(name) {
+  try {
+    return localStorage.getItem(name);
+  } catch {
+    return null; // Storage can be blocked. The defaults are used instead.
+  }
+}
+function remember(name, value) {
+  try {
+    localStorage.setItem(name, value);
+  } catch {
+    // Storage can be blocked. The choice then lasts until the page is closed.
+  }
+}
+let language = document.documentElement.lang.startsWith("zh") ? "zh" : "en";
+let style = document.documentElement.dataset.style;
+function t(key, ...values) {
+  const text = TEXT[language][key];
+  return typeof text === "function" ? text(...values) : text;
+}
+const loaded = new Set();
+function loadFonts() {
+  for (const family of FONTS[style]) {
+    if (loaded.has(family)) continue;
+    loaded.add(family);
+    const link = document.createElement("link");
+    document.head.append(Object.assign(link, { rel: "stylesheet", href: GOOGLE_FONTS + family }));
+  }
+}
+
+/* Talking to the service */
+class SaveError extends Error {
+  constructor(problem) {
+    super("not_saved");
+    this.problem = problem;
+  }
+}
+async function call(method, path, body) {
+  const response = await fetch(`/api/v1/${path}`, {
+    method,
+    headers: body && { "Content-Type": "application/json" },
+    body: body && JSON.stringify(body),
+  });
+  if (response.status === 401) location.reload(); // signed out: the page returns to the start
+  const answer = await response.json();
+  if (!response.ok) throw new SaveError(answer.problem);
+  return answer;
+}
+async function savePreferences(choice) {
+  Object.assign(account, choice);
+  try {
+    await call("PATCH", "me", choice);
+  } catch {
+    toast(t("setup.failed"));
+  }
+}
+async function savePlan() {
+  const { body, goal, custom } = draft;
+  const targets = {};
+  for (const [key, value] of Object.entries(custom))
+    targets[key === "kcal" ? key : `${key}_g`] = Math.round(value);
+  await call("PUT", "plan", {
+    height_cm: body.height,
+    weight_kg: body.weight,
+    birth_year: Math.round(body.birth),
+    sex: body.sex,
+    activity: body.activity,
+    sessions: body.sessions,
+    goal_weight_kg: goal.weight,
+    goal_date: goal.date,
+    // Someone who already has a plan keeps their time zone, also while travelling.
+    ...(!hasPlan() && { timezone: Intl.DateTimeFormat().resolvedOptions().timeZone }),
+    targets,
+  });
+  account = await call("GET", "overview");
+}
+/** Meals are logged in another app, so look for new ones when the person comes back. */
+async function update() {
+  if (!account || !PAGES.includes(place())) return;
+  try {
+    const latest = await call("GET", "overview");
+    if (!PAGES.includes(place()) || JSON.stringify(latest) === JSON.stringify(account)) return;
+    account = latest;
+    language = account.language;
+    style = account.look;
+    refresh();
+  } catch {
+    // Offline: what is on the page stays.
+  }
+}
+
+/* Where we are: #body … #connect, #today, #progress or #me */
+const firstUnanswered = () =>
+  QUESTIONS.find((screen) => {
+    const found = findProblem(screen);
+    // How much to eat is settled on the plan itself.
+    return found && !["lowKcal", "zero", "highKcal"].includes(found.code);
+  });
+function place() {
+  if (!account) return "welcome";
+  const asked = location.hash.slice(1);
+  if (!hasPlan() && (asked === "connect" || !SETUP.includes(asked))) return SETUP[0];
+  if (PAGES.includes(asked)) return asked;
+  if (!SETUP.includes(asked)) return "today";
+  const missing = asked === "plan" || QUESTIONS.includes(asked) ? firstUnanswered() : undefined;
+  return missing && SETUP.indexOf(missing) < SETUP.indexOf(asked) ? missing : asked;
+}
 function open(screen) {
-  if (location.hash === `#${screen}`) render();
+  if (location.hash === `#${screen}`) draw();
   else location.hash = screen;
 }
 let toastTimer;
@@ -156,10 +231,10 @@ const stepper = (
   step,
 ) => `<div class="stepper"><span id="n-${key}">${name}</span><div>
   <button type="button" id="less-${key}" data-key="${key}" data-add="${-step}" aria-label="${t("setup.less", name)}">−</button>
-  <label><input id="${key}" type="number" inputmode="decimal" step="any" aria-labelledby="n-${key}" value="${value || ""}" data-key="${key}"><i>${unit}</i></label>
+  <label><input id="${key}" type="number" inputmode="decimal" step="any" aria-labelledby="n-${key}" value="${value || ""}" placeholder="–" data-key="${key}"><i>${unit}</i></label>
   <button type="button" id="more-${key}" data-key="${key}" data-add="${step}" aria-label="${t("setup.more", name)}">+</button></div></div>`;
-const pick = (key, value, content) =>
-  `<button type="button" class="pick" id="${key}-${value}" data-pick="${key}" data-value="${value}" aria-pressed="${String(state.body[key] ?? state.goal[key]) === String(value)}">${content}</button>`;
+const pick = (key, value, content, chosen = draft.body[key] === value) =>
+  `<button type="button" class="pick" id="${key}-${value}" data-pick="${key}" data-value="${value}" aria-pressed="${chosen}">${content}</button>`;
 const chat =
   () => `<div class="chat" role="img" aria-label="${t("chat.label")}"><div class="photo">${lunchBox}</div>
   <div class="reply"><b>${t("chat.logged")}</b><p>${t("chat.meal")}</p><p>${t("chat.macros")}</p><p>${t("chat.left")}</p></div></div>`;
@@ -167,34 +242,34 @@ const macros = (targets, totals) =>
   `<dl class="macros">${MACROS.map((key) => {
     const share = totals ? Math.min(totals[key] / targets[key], 1) * 100 : 100;
     const amount = totals
-      ? `${totals[key]}<small> / ${targets[key]} g</small>`
+      ? `${whole(totals[key])}<small> / ${targets[key]} g</small>`
       : `${targets[key]}<small> g</small>`;
     return `<div style="--share:${share}"><i></i><dt>${t(`nutrient.${key}`)}</dt><dd>${amount}</dd></div>`;
   }).join("")}</dl>`;
-function path(now, share) {
-  const { body, goal } = state;
-  return `<div class="path" style="--share:${Math.max(0, Math.min(share, 1)) * 100}"><div><i></i></div><p><b>${now} kg</b><span>${t(now === body.weight ? "plan.now" : "weight.last")}</span></p><p><b>${goal.weight} kg</b><span>${t("progress.when", goalDate())}</span></p></div>`;
-}
+const path = (now, share, goalWeight, goalDay) =>
+  `<div class="path" style="--share:${Math.max(0, Math.min(share, 1)) * 100}"><div><i></i></div><p><b>${now} kg</b><span>${t("plan.now")}</span></p><p><b>${goalWeight} kg</b><span>${t("progress.when", asDate(goalDay))}</span></p></div>`;
 
-/* Setup: one question at a time. The same screens edit an answer later. */
+/* Setup: one question at a time. The same screens change an answer later. */
 const questions = {
   look: () =>
     `<h1>${t("look.title")}</h1><p class="lead">${t("look.lead")}</p><div class="picks looks">${STYLES.map((name) => `<button type="button" class="pick" id="style-${name}" data-style-name="${name}" aria-pressed="${name === style}"><span class="look ${name}">${dish(name, 0.62)}</span><b>${t(`style.${name}`)}</b></button>`).join("")}</div>`,
   body: () =>
-    `<h1>${t("body.title")}</h1>${stepper("height", t("body.height"), state.body.height, "cm", 1)}${stepper("weight", t("body.weight"), state.body.weight, "kg", 0.5)}`,
+    `<h1>${t("body.title")}</h1>${stepper("height", t("body.height"), draft.body.height, "cm", 1)}${stepper("weight", t("body.weight"), draft.body.weight, "kg", 0.5)}`,
   about: () =>
-    `<h1>${t("about.title")}</h1>${stepper("birth", t("about.birth"), state.body.birth, "", 1)}<div class="stepper"><span>${t("about.sex")}</span><div class="picks two">${["female", "male"].map((v) => pick("sex", v, t(`about.${v}`))).join("")}</div></div>`,
+    `<h1>${t("about.title")}</h1>${stepper("birth", t("about.birth"), draft.body.birth, "", 1)}<div class="stepper"><span>${t("about.sex")}</span><div class="picks two">${["female", "male"].map((v) => pick("sex", v, t(`about.${v}`))).join("")}</div></div>`,
   activity: () =>
     `<h1>${t("activity.title")}</h1><div class="picks">${["sitting", "moving", "physical"].map((v) => pick("activity", v, `${icon(v)}<span><b>${t(`activity.${v}`)}</b>${t(`activity.${v}Text`)}</span>`)).join("")}</div>`,
   workouts: () =>
     `<h1>${t("workouts.title")}</h1><p class="lead">${t("workouts.lead")}</p><div class="picks numbers">${[0, 1, 2, 3, 4, 5, 6, 7].map((n) => pick("sessions", n, n)).join("")}</div>`,
   goal: () =>
-    `<h1>${t("goal.title")}</h1>${stepper("goalWeight", t("goal.weight"), state.goal.weight, "kg", 0.5)}<div class="stepper"><span>${t("goal.when")}</span><div class="picks three">${MONTHS.map((n) => pick("months", n, t("goal.months", n))).join("")}</div></div><p class="hint" id="pace">${pace()}</p>`,
+    `<h1>${t("goal.title")}</h1>${stepper("goalWeight", t("goal.weight"), draft.goal.weight, "kg", 0.5)}<div class="stepper"><span>${t("goal.when")}</span><div class="picks three">${MONTHS.map((n) => pick("months", n, t("goal.months", n), inMonths(n) === draft.goal.date)).join("")}</div></div><label class="when"><span>${t("goal.date")}</span><input id="goalDate" type="date" value="${draft.goal.date}"></label><p class="hint" id="pace">${pace()}</p>`,
   plan: () => {
     const { targets } = plan();
-    return `<h1>${t("plan.title")}</h1><div class="summary"><p class="total"><span>${t("plan.perDay")}</span><b>${whole(targets.kcal)}</b><span>kcal</span></p>${macros(targets)}</div>
-      ${path(state.body.weight, 0)}
-      <details ${state.adjusting ? "open" : ""} id="adjust"><summary>${t("plan.adjust")}</summary>${Object.keys(
+    const saved = hasPlan() ? savedTargets() : targets;
+    const changed = Object.keys(UNITS).some((key) => saved[key] !== targets[key]);
+    return `<h1>${t("plan.title")}</h1><div class="summary"><p class="total"><span>${t("plan.perDay")}</span><b>${whole(targets.kcal)}</b><span>kcal</span></p>${macros(targets)}${changed ? `<button type="button" class="text" id="restore">${t("plan.keep", saved.kcal)}</button>` : ""}</div>
+      ${path(draft.body.weight, 0, draft.goal.weight, draft.goal.date)}
+      <details ${view.adjusting ? "open" : ""} id="adjust"><summary>${t("plan.adjust")}</summary>${Object.keys(
         UNITS,
       )
         .map((key) =>
@@ -212,9 +287,10 @@ const questions = {
     <li><p>${t("connect.three")}</p></li></ol>`,
 };
 function pace() {
-  const { perWeek } = plan();
-  if (Math.abs(state.goal.weight - state.body.weight) < 0.1) return t("goal.hold");
-  return t(paceIsFast(perWeek, state.body.weight) ? "goal.fast" : "goal.pace", perWeek);
+  const { perWeek, days } = plan();
+  if (!draft.goal.weight || !(days > 0)) return "";
+  if (Math.abs(draft.goal.weight - draft.body.weight) < 0.1) return t("goal.hold");
+  return t(paceIsFast(perWeek, draft.body.weight) ? "goal.fast" : "goal.pace", perWeek);
 }
 function balance() {
   const { targets } = plan();
@@ -222,48 +298,47 @@ function balance() {
 }
 // Which problems belong to which question.
 function findProblem(screen) {
-  const { suggested, targets, resting, days } = plan();
   const asked = {
     body: ["height", "weight"],
     about: ["birth", "age", "sex"],
     activity: ["activity"],
   };
   if (asked[screen]) {
-    const found = bodyProblem(state.body, new Date().getFullYear());
+    const found = bodyProblem(draft.body, Number(today().slice(0, 4)));
     return asked[screen].includes(found?.code) ? found : null;
   }
-  if (screen === "goal") return goalProblem(state.body, state.goal, days, resting, suggested);
-  if (screen === "plan") return goalProblem(state.body, state.goal, days, resting, targets);
-  return null;
+  if (screen === "workouts") return draft.body.sessions === null ? { code: "activity" } : null;
+  if (screen !== "goal" && screen !== "plan") return null;
+  const { targets, resting, days } = plan();
+  return goalProblem(draft.body, draft.goal, days, resting, targets);
 }
 function setup(screen) {
   const step = SETUP.indexOf(screen) + 1;
-  const editing = state.onboarded;
-  const next = editing ? "setup.save" : screen === "connect" ? "connect.finish" : "setup.next";
-  return `<section class="setup"><div class="bar"><button type="button" class="round" id="back" aria-label="${t("setup.back")}">${icon("back")}</button>${editing ? "" : `<div class="progress" role="img" aria-label="${t("setup.progress", step, SETUP.length)}"><i style="width:${(step / SETUP.length) * 100}%"></i></div>`}</div>
-    <form id="form" novalidate>${questions[screen]()}<p class="problem" id="problem" role="alert" hidden></p><button class="main" id="next">${t(next)}</button></form></section>`;
+  const label =
+    screen === "connect" || (screen === "look" && !settingUp)
+      ? "connect.finish"
+      : screen === "plan" && !settingUp
+        ? "setup.save"
+        : "setup.next";
+  const back =
+    settingUp && step === 1
+      ? ""
+      : `<button type="button" class="round" id="back" aria-label="${t("setup.back")}">${icon("back")}</button>`;
+  return `<section class="setup"><div class="bar">${back}${settingUp ? `<div class="progress" role="img" aria-label="${t("setup.progress", step, SETUP.length)}"><i style="width:${(step / SETUP.length) * 100}%"></i></div>` : ""}</div>
+    <form id="form" novalidate>${questions[screen]()}<p class="problem" id="problem" role="alert"${problem ? "" : " hidden"}>${problem ?? ""}</p><button class="main" id="next">${t(label)}</button></form></section>`;
 }
 
 /* Today */
 const sumMeals = (meals) =>
   Object.fromEntries(
-    Object.keys(UNITS).map((key) => [key, meals.reduce((sum, meal) => sum + meal[key], 0)]),
+    Object.keys(UNITS).map((key) => [key, meals.reduce((sum, meal) => sum + byName(meal)[key], 0)]),
   );
-const todaysMeals = (demo) =>
-  demo === "empty" ? [] : demo === "over" ? [...SAMPLE.meals, SAMPLE.over] : SAMPLE.meals;
 function message(title, text, more = "") {
   return `<section class="hero message"><div class="wrap"><h1>${title}</h1><p class="lead">${text}</p>${more}</div></section>`;
 }
-function today(demo) {
-  if (demo === "loading") return message(t("today.loading"), t("today.loadingText"));
-  if (demo === "error")
-    return message(
-      t("today.error"),
-      t("today.errorText"),
-      `<button type="button" class="main" data-go="today">${t("today.retry")}</button>`,
-    );
-  const { targets } = plan();
-  const meals = todaysMeals(demo);
+function todayPage() {
+  const targets = savedTargets();
+  const { meals } = account.log;
   const totals = sumMeals(meals);
   const left = Math.round(targets.kcal - totals.kcal);
   const shareLeft = (key) => (targets[key] - totals[key]) / targets[key];
@@ -288,155 +363,237 @@ function today(demo) {
   const word = left > 0 ? "today.left" : left < 0 ? "today.over" : "today.met";
   const list = meals
     .map(
-      (m) =>
-        `<li><details><summary><time>${m.time}</time><span><b>${safe(m.name[language])}</b><small>${m.type[language]}</small></span><strong>${whole(m.kcal)}<small> kcal</small></strong></summary><p>${MACROS.map((key) => `<span>${t(`nutrient.${key}`)} <b>${m[key]} g</b></span>`).join("")}</p></details></li>`,
+      (meal) =>
+        `<li><details><summary><time>${meal.time.slice(-5)}</time><span><b>${safe(meal.name)}</b><small>${t(`meal.${meal.meal_type}`)}</small></span><strong>${whole(meal.kcal)}<small> kcal</small></strong></summary><p>${MACROS.map((key) => `<span>${t(`nutrient.${key}`)} <b>${whole(byName(meal)[key])} g</b></span>`).join("")}</p>${meal.items.length ? `<p>${safe(meal.items.join(t("list.comma")))}</p>` : ""}</details></li>`,
     )
     .join("");
   return `<section class="hero"><div class="wrap cols"><div class="picture"><div class="dish">${dish(style, Math.min(totals.kcal / targets.kcal, 1))}<p><span>${t(word)}</span><b>${whole(Math.abs(left))}</b><span>kcal</span></p></div><p class="eaten">${t("today.eaten", totals.kcal, targets.kcal)}</p></div>
-    <div class="words"><p class="date">${dayText(noon(), { month: "long", day: "numeric", weekday: "long" })}</p><h1>${title}</h1><p class="lead">${text}</p>${macros(targets, totals)}<a class="button main" href="https://claude.ai/new" target="_blank" rel="noopener">${t("today.log")}</a></div></div></section>
+    <div class="words"><p class="date">${dayText(asDate(today()), { month: "long", day: "numeric", weekday: "long" })}</p><h1>${title}</h1><p class="lead">${text}</p>${macros(targets, totals)}<a class="button main" href="https://claude.ai/new" target="_blank" rel="noopener">${t("today.log")}</a></div></div></section>
     ${list ? `<section class="wrap block"><h2>${t("meals.title")}</h2><ul class="list">${list}</ul><p class="fine">${t("meals.edit")}</p></section>` : ""}`;
 }
 
 /* Progress */
-function progress(demo) {
-  if (demo === "empty") return message(t("progress.none"), t("progress.noneText"));
-  const { body, goal } = state;
-  const direction = Math.sign(goal.weight - body.weight);
-  const moved = demo === "adjust" ? SAMPLE.stuck : SAMPLE.moved;
-  const weights = moved.map(
-    (kg, i) => body.weight + (direction ? kg * direction : (i % 3) * 0.1 - 0.1),
-  );
-  const averages = [0, 3, 6, 9].map((i) => (weights[i] + weights[i + 1] + weights[i + 2]) / 3);
-  const perWeek = (averages[3] - averages[0]) / 3;
-  const now = averages[3];
-  let title = t("progress.holding");
-  let text = t("progress.holdingText");
-  let choice = "";
-  if (direction && demo === "adjust") {
-    title = t("progress.stuck", direction > 0);
-    text = t("progress.stuckText", direction > 0);
-    choice = `<div class="row"><button type="button" class="main" id="accept" data-kcal="${direction * EXTRA_KCAL}">${t("progress.accept")}</button><button type="button" id="keep">${t("progress.keep")}</button></div>`;
-  } else if (direction && Math.abs(goal.weight - now) > 0.1) {
-    const arrival = noon(Math.max(0, ((goal.weight - now) / perWeek) * 7));
-    title = t("progress.title", t("progress.when", arrival), goal.weight);
-    text = t("progress.near", perWeek);
+function progressPage() {
+  const { weights, days } = account.log;
+  if (!weights.length) {
+    const more = days.some((day) => day.meals)
+      ? `<section class="wrap narrow block"><div class="card">${week()}</div></section>`
+      : "";
+    return message(t("progress.none"), t("progress.noneText")) + more;
   }
-  const share = direction ? (now - body.weight) / (goal.weight - body.weight) : 1;
-  return `<section class="hero"><div class="wrap narrow"><h1>${title}</h1><p class="lead">${text}</p>${choice}${path(now.toFixed(1), share)}</div></section>
-    <section class="wrap block cols even"><div class="card">${week(demo)}</div><div class="card"><h2>${t("weight.title")}</h2>${weightChart(weights, averages)}</div></section>`;
+  const { goal } = account;
+  const recent = weights.filter(({ date }) => daysBetween(date, today()) < 7);
+  const now = recent.length ? mean(recent.map((row) => row.weight_kg)) : account.weight_kg;
+  const distance = goal.goal_weight_kg - goal.start_weight_kg;
+  const share = Math.abs(distance) < 0.1 ? 1 : (now - goal.start_weight_kg) / distance;
+  const { title, text, choice = "" } = headline(now, distance);
+  return `<section class="hero"><div class="wrap narrow"><h1>${title}</h1><p class="lead">${text}</p>${choice}${path(now.toFixed(1), share, goal.goal_weight_kg, goal.goal_date)}</div></section>
+    <section class="wrap block cols even"><div class="card">${week()}</div><div class="card"><h2>${t("weight.title")}</h2>${weightChart(weights)}</div></section>`;
 }
-function week(demo) {
-  const { targets } = plan();
-  const key = state.week;
-  const values = [
-    ...SAMPLE.week[key].map((share) => share * targets[key]),
-    sumMeals(todaysMeals(demo))[key],
-  ];
-  const top = Math.max(...values, targets[key]) * 1.12;
+/** The service decides what to suggest. The page only finds the words. */
+function headline(now, distance) {
+  const { advice, trend_kg_per_week: trend, from } = account.log.review;
+  const goalWeight = account.goal.goal_weight_kg;
+  const holds = Math.abs(distance) < 0.1;
+  const say = (name) => ({ title: t(`progress.${name}`), text: t(`progress.${name}Text`) });
+  if (!holds && (goalWeight - now) * Math.sign(distance) < 0.1) return say("reached");
+  switch (advice.kind) {
+    case "keep": {
+      if (holds) return say("holding");
+      const arrival = asDate(today());
+      arrival.setDate(arrival.getDate() + Math.max(0, ((goalWeight - now) / trend) * 7));
+      const when = t("progress.when", arrival);
+      return { title: t("progress.title", when, goalWeight), text: t("progress.near", trend) };
+    }
+    case "raise_target":
+    case "lower_target": {
+      if (remembered(NOT_NOW) === from) return say("later");
+      const change = advice.kcal_target - account.targets.kcal;
+      return {
+        title: t("progress.change", change > 0),
+        text: t("progress.changeText", change, trend),
+        choice: `<div class="row"><button type="button" class="main" id="accept" data-kcal="${change}">${t("progress.accept")}</button><button type="button" id="keep" data-week="${from}">${t("progress.keep")}</button></div>`,
+      };
+    }
+    case "too_early":
+      return say("early");
+    case "recently_changed":
+      return say("changed");
+    case "eat_to_target":
+      return say("follow");
+    case "at_safe_minimum":
+      return say("minimum");
+    default:
+      return say("more");
+  }
+}
+function week() {
+  const { days } = account.log;
+  const key = view.nutrient;
+  const target = savedTargets()[key];
+  const values = days.map((day) => byName(day)[key]);
+  const top = Math.max(...values, target) * 1.12;
   const height = (value) => (value / top) * 100;
-  const bars = values
-    .map((value, i) => {
-      const date = noon(i - 6);
-      const label = `${dayText(date, { month: "numeric", day: "numeric" })} ${value ? show(value, UNITS[key]) : t("week.missed")}`;
-      return `<button type="button" id="day-${i}" data-day="${i}" aria-pressed="${i === state.day}" aria-label="${label}"><span><i style="height:${height(value)}%"></i></span>${dayText(date, { weekday: t("weekday") })}</button>`;
+  const amount = (i) => (days[i].meals ? show(values[i], UNITS[key]) : t("week.missed"));
+  const bars = days
+    .map(({ date }, i) => {
+      const label = `${dayText(asDate(date), { month: "numeric", day: "numeric" })} ${amount(i)}`;
+      return `<button type="button" id="day-${i}" data-day="${i}" aria-pressed="${i === view.day}" aria-label="${label}"><span><i style="height:${height(values[i])}%"></i></span>${dayText(asDate(date), { weekday: t("weekday") })}</button>`;
     })
     .join("");
-  const chosen = values[state.day];
-  const day = dayText(noon(state.day - 6), { month: "numeric", day: "numeric", weekday: "short" });
-  return `<h2>${t("week.title", values.filter(Boolean).length)}</h2><div class="tabs" role="group" aria-label="${t("week.choose")}">${["kcal", "protein"].map((k) => `<button type="button" id="week-${k}" data-week="${k}" aria-pressed="${k === key}">${t(`nutrient.${k}`)}</button>`).join("")}</div>
-    <div class="week">${bars}<div class="target" style="--at:${height(targets[key])}"><span>${t("week.target")} ${whole(targets[key])}</span></div></div>
-    <p class="note" role="status">${chosen ? t("week.note", day, chosen, UNITS[key]) : `${day}　${t("week.missed")}`}</p>`;
+  const chosen = asDate(days[view.day].date);
+  const day = dayText(chosen, { month: "numeric", day: "numeric", weekday: "short" });
+  return `<h2>${t("week.title", days.filter(({ meals }) => meals).length)}</h2><div class="tabs" role="group" aria-label="${t("week.choose")}">${["kcal", "protein"].map((name) => `<button type="button" id="week-${name}" data-nutrient="${name}" aria-pressed="${name === key}">${t(`nutrient.${name}`)}</button>`).join("")}</div>
+    <div class="week">${bars}<div class="target" style="--at:${height(target)}"><span>${t("week.target")} ${whole(target)}</span></div></div>
+    <p class="note" role="status">${t("week.note", day, amount(view.day))}</p>`;
 }
-function weightChart(weights, averages) {
-  const low = Math.min(...weights) - 0.15;
-  const high = Math.max(...weights) + 0.35;
-  const x = (i) => 16 + (i / 11) * 368;
+/** A dot for every weighing, and a line through the average of each seven days. */
+function weightChart(weights) {
+  const rows = weights.map(({ date, weight_kg }) => ({
+    at: CHART_DAYS - 1 - daysBetween(date, today()),
+    kg: weight_kg,
+  }));
+  const averages = [...Map.groupBy(rows, ({ at }) => Math.floor(at / 7)).values()].map((group) => ({
+    at: mean(group.map(({ at }) => at)),
+    kg: mean(group.map(({ kg }) => kg)),
+  }));
+  const low = Math.min(...rows.map(({ kg }) => kg)) - 0.15;
+  const high = Math.max(...rows.map(({ kg }) => kg)) + 0.35;
+  const x = (at) => 16 + (at / (CHART_DAYS - 1)) * 368;
   const y = (kg) => 14 + ((high - kg) / (high - low)) * 172;
-  const line = averages.map((kg, i) => `${x(i * 3 + 1)} ${y(kg)}`);
-  const end = (kg, i, anchor) =>
-    `<text x="${x(i)}" y="${y(kg) - 22}" text-anchor="${anchor}">${kg.toFixed(1)}</text>`;
-  return `<svg class="weight" viewBox="0 0 400 220" role="img" aria-label="${t("weight.trend")}"><path class="area" d="M${line.join("L")}L${x(10)} 190L${x(1)} 190Z"/>${weights.map((kg, i) => `<circle cx="${x(i)}" cy="${y(kg)}" r="4"/>`).join("")}<path class="line" d="M${line.join("L")}"/>${end(averages[0], 1, "middle")}${end(averages[3], 10, "middle")}<text class="when" x="16" y="214">${t("weight.first")}</text><text class="when" x="384" y="214" text-anchor="end">${t("weight.last")}</text></svg>`;
+  const line = averages.map(({ at, kg }) => `${x(at)} ${y(kg)}`).join("L");
+  const first = averages[0];
+  const last = averages.at(-1);
+  const label = ({ at, kg }) =>
+    `<text x="${Math.max(36, Math.min(x(at), 364))}" y="${y(kg) - 22}" text-anchor="middle">${kg.toFixed(1)}</text>`;
+  const trend =
+    averages.length > 1
+      ? `<path class="area" d="M${line}L${x(last.at)} 190L${x(first.at)} 190Z"/><path class="line" d="M${line}"/>${label(first)}`
+      : "";
+  return `<svg class="weight" viewBox="0 0 400 220" role="img" aria-label="${t("weight.trend")}">${trend}${rows.map(({ at, kg }) => `<circle cx="${x(at)}" cy="${y(kg)}" r="4"/>`).join("")}${label(last)}<text class="when" x="16" y="214">${t("weight.first")}</text><text class="when" x="384" y="214" text-anchor="end">${t("weight.last")}</text></svg>`;
 }
 
 /* Me */
-function me() {
-  const { body, goal } = state;
-  const { age, targets } = plan();
+function mePage() {
+  const { profile, goal, targets, weight_kg } = account;
+  const age = profile && Number(today().slice(0, 4)) - profile.birth_year;
+  const unset = t("me.unset");
   const rows = [
     ["look", t("me.look"), t(`style.${style}`)],
-    ["body", t("me.body"), `${body.height} cm・${body.weight} kg`],
-    ["about", t("me.about"), `${t("me.age", age)}・${t(`about.${body.sex}`)}`],
-    ["activity", t("me.activity"), t(`activity.${body.activity}`)],
-    ["workouts", t("me.workouts"), t("me.perWeek", body.sessions)],
-    ["goal", t("me.goal"), `${goal.weight} kg・${t("progress.when", goalDate())}`],
+    ["body", t("me.body"), `${profile ? `${profile.height_cm} cm・` : ""}${weight_kg} kg`],
+    ["about", t("me.about"), profile ? `${t("me.age", age)}・${t(`about.${profile.sex}`)}` : unset],
+    ["activity", t("me.activity"), profile ? t(`activity.${profile.activity}`) : unset],
+    ["workouts", t("me.workouts"), profile ? t("me.perWeek", profile.sessions) : unset],
+    [
+      "goal",
+      t("me.goal"),
+      `${goal.goal_weight_kg} kg・${t("progress.when", asDate(goal.goal_date))}`,
+    ],
     ["plan", t("me.plan"), show(targets.kcal, "kcal")],
-    ["connect", "Claude", t("me.connected")],
+    ["connect", "Claude", t("me.connect")],
   ];
   return `<section class="wrap narrow block"><h1>${t("me.title")}</h1><ul class="list rows">${rows.map(([screen, name, value]) => `<li><a href="#${screen}"><span>${name}</span><b>${value}</b>${icon("next")}</a></li>`).join("")}</ul>
-    <div class="row"><button type="button" class="text" data-soon>${t("me.export")}</button><button type="button" class="text" id="sign-out">${t("me.signOut")}</button><button type="button" class="text" data-soon>${t("me.delete")}</button></div></section>`;
+    <form class="row" method="post" action="/logout"><button class="text">${t("me.signOut")}</button></form></section>`;
 }
 
 const welcome = () =>
-  `<section class="hero welcome"><div class="wrap cols"><div class="words"><h1>${t("welcome.title")}</h1><p class="lead">${t("welcome.lead")}</p><button type="button" class="google" id="google">${googleMark}${t("welcome.google")}</button><p class="fine">${t("welcome.privacy")}<br>${t("welcome.invite")}</p></div>${chat()}</div></section>`;
+  `<section class="hero welcome"><div class="wrap cols"><div class="words"><h1>${t("welcome.title")}</h1><p class="lead">${t("welcome.lead")}</p><a class="button google" href="/login">${googleMark}${t("welcome.google")}</a><p class="fine">${t("welcome.privacy")}<br>${t("welcome.invite")}</p></div>${chat()}</div></section>`;
 
 /* Drawing the page */
-function render() {
-  const { screen, demo } = place();
+function draw() {
+  const screen = place();
+  // The address names the question on screen, so that answering it does not move the page on.
+  if (account) history.replaceState(null, "", `#${screen}`);
   const isPage = PAGES.includes(screen);
-  if (isPage) state.onboarded = true;
+  if (isPage) {
+    // Anything that was not saved is forgotten.
+    draft = newDraft();
+    settingUp = false;
+    cameFrom = "me";
+  }
+  loadFonts();
   document.documentElement.lang = language === "zh" ? "zh-Hant-TW" : "en";
   document.documentElement.dataset.style = style;
   document.body.dataset.screen = isPage || screen === "welcome" ? screen : "setup";
   $("header").innerHTML =
-    `<a class="brand" href="#${state.onboarded ? "today" : "welcome"}">snapeat</a>${isPage ? `<nav aria-label="${t("nav.label")}">${PAGES.map((name) => `<a id="nav-${name}" href="#${name}"${name === screen ? ' aria-current="page"' : ""}>${icon(name)}${t(`nav.${name}`)}</a>`).join("")}</nav>` : ""}<button type="button" class="text" id="language" lang="${language === "zh" ? "en" : "zh-Hant-TW"}">${language === "zh" ? "English" : "中文"}</button>`;
-  $("app").innerHTML = SETUP.includes(screen)
-    ? setup(screen)
-    : { welcome, today, progress, me }[screen](demo);
+    `<a class="brand" href="#${account && hasPlan() ? "today" : ""}">snapeat</a>${isPage ? `<nav aria-label="${t("nav.label")}">${PAGES.map((name) => `<a id="nav-${name}" href="#${name}"${name === screen ? ' aria-current="page"' : ""}>${icon(name)}${t(`nav.${name}`)}</a>`).join("")}</nav>` : ""}<button type="button" class="text" id="language" lang="${language === "zh" ? "en" : "zh-Hant-TW"}">${language === "zh" ? "English" : "中文"}</button>`;
+  const pages = { welcome, today: todayPage, progress: progressPage, me: mePage };
+  $("app").innerHTML = pages[screen]?.() ?? setup(screen);
 }
 // Redraw in place: keep the focus and skip the entrance animations.
 function refresh() {
   const id = document.activeElement?.id;
   document.body.classList.add("still");
-  render();
+  draw();
   if (id) $(id)?.focus({ preventScroll: true });
 }
 
 /* Actions */
 function setValue(key, value) {
-  if (key in UNITS) state.custom[key] = value;
-  else if (key === "goalWeight") state.goal.weight = value;
-  else {
-    state.body[key] = value;
-    state.custom = {};
-  }
-  if (key === "goalWeight") state.custom = {};
-}
-function submit() {
-  const { screen } = place();
-  const found = findProblem(screen);
-  $("problem").hidden = !found;
-  if (found) {
-    $("problem").textContent = t(`problem.${found.code}`, found);
+  problem = null;
+  if (key in UNITS) {
+    draft.custom[key] = value;
     return;
   }
-  if (state.onboarded) {
-    toast(t("setup.saved"));
-    open("me");
-  } else open(SETUP[SETUP.indexOf(screen) + 1] ?? "today");
+  const isGoal = key === "goalWeight" || key === "goalDate";
+  if (key === "goalWeight") draft.goal.weight = value;
+  else if (key === "goalDate") draft.goal.date = value;
+  else draft.body[key] = value;
+  // New answers mean a new plan. Filling in what was never asked leaves an existing plan alone.
+  if (isGoal || account.profile || !hasPlan()) draft.custom = {};
+}
+function showProblem(text) {
+  problem = text;
+  refresh();
+}
+async function submit() {
+  const screen = place();
+  const found = findProblem(screen);
+  if (found) return showProblem(t(`problem.${found.code}`, found));
+  problem = null;
+  if (screen === "look" && settingUp) savePreferences({ language, look: style });
+  if (screen === "plan") {
+    if (saving) return;
+    saving = true;
+    $("next").disabled = true;
+    try {
+      await savePlan();
+    } catch (error) {
+      const refused = error instanceof SaveError && error.problem;
+      return showProblem(refused ? t(`problem.${refused.code}`, refused) : t("setup.failed"));
+    } finally {
+      saving = false;
+      if ($("next")) $("next").disabled = false;
+    }
+    if (!settingUp) toast(t("setup.saved"));
+  }
+  if (settingUp) return open(SETUP[SETUP.indexOf(screen) + 1] ?? "today");
+  if (!QUESTIONS.includes(screen)) return open("me");
+  // Changing one answer leads to the new plan. Without a profile, every question comes first.
+  if (account.profile) cameFrom = screen;
+  open(account.profile ? "plan" : SETUP[SETUP.indexOf(screen) + 1]);
 }
 const actions = {
-  google: () => open(SETUP[0]),
   language() {
     language = language === "zh" ? "en" : "zh";
-    remember("language", language);
+    remember(LANGUAGE, language);
+    problem = null;
+    if (account) savePreferences({ language });
     refresh();
   },
   back() {
-    const { screen } = place();
-    open(state.onboarded ? "me" : (SETUP[SETUP.indexOf(screen) - 1] ?? "welcome"));
+    const screen = place();
+    problem = null;
+    if (settingUp || (!account.profile && !["look", "body", "connect"].includes(screen)))
+      return open(SETUP[SETUP.indexOf(screen) - 1]);
+    open(screen === "plan" ? cameFrom : "me");
   },
   reset() {
-    state.custom = {};
+    draft.custom = {};
+    refresh();
+  },
+  restore() {
+    draft.custom = savedTargets();
     refresh();
   },
   async copy() {
@@ -447,43 +604,45 @@ const actions = {
       toast(t("connect.copyFailed"));
     }
   },
+  /** Carbs carry the change, so that the amounts still add up. The person confirms on the plan. */
   accept(button) {
-    state.custom.kcal = plan().targets.kcal + Number(button.dataset.kcal);
-    toast(t("progress.accepted"));
-    open("today");
+    const change = Number(button.dataset.kcal);
+    const { kcal, carb } = savedTargets();
+    draft.custom.kcal = kcal + change;
+    draft.custom.carb = Math.max(5, carb + Math.round(change / 20) * 5);
+    cameFrom = "progress";
+    open("plan");
   },
-  keep: () => open("progress"),
-  "sign-out"() {
-    state = fresh();
-    open("welcome");
+  keep(button) {
+    remember(NOT_NOW, button.dataset.week);
+    refresh();
   },
 };
 document.addEventListener("click", (event) => {
   const button = event.target.closest("button");
   if (!button) return;
-  const { add, key, pick: picked, value, day, week: item, go, styleName } = button.dataset;
+  const { add, key, pick: picked, value, day, nutrient, styleName } = button.dataset;
   if (actions[button.id]) actions[button.id](button);
   else if (styleName) {
     style = styleName;
-    remember("style", style);
+    savePreferences({ look: style });
     refresh();
   } else if (add) {
-    setValue(key, Math.max(0, Math.round((Number($(key).value) + Number(add)) * 10) / 10));
+    const now = Number($(key).value);
+    const next = now ? Math.max(0, Math.round((now + Number(add)) * 10) / 10) : START[key];
+    setValue(key, next ?? Math.max(0, Number(add)));
     refresh();
   } else if (picked) {
-    if (picked === "months") {
-      state.goal.months = Number(value);
-      state.custom = {};
-    } else setValue(picked, picked === "sessions" ? Number(value) : value);
+    if (picked === "months") setValue("goalDate", inMonths(Number(value)));
+    else setValue(picked, picked === "sessions" ? Number(value) : value);
     refresh();
   } else if (day) {
-    state.day = Number(day);
+    view.day = Number(day);
     refresh();
-  } else if (item) {
-    state.week = item;
+  } else if (nutrient) {
+    view.nutrient = nutrient;
     refresh();
-  } else if (go) open(go);
-  else if ("soon" in button.dataset) toast(t("me.soon"));
+  }
 });
 document.addEventListener("input", ({ target }) => {
   if (!target.dataset.key) return;
@@ -492,30 +651,40 @@ document.addEventListener("input", ({ target }) => {
   if ($("pace")) $("pace").textContent = pace();
   if ($("balance")) $("balance").textContent = balance();
 });
+document.addEventListener("change", ({ target }) => {
+  if (target.id !== "goalDate") return;
+  setValue("goalDate", target.value);
+  refresh();
+});
 document.addEventListener("submit", (event) => {
+  if (event.target.id !== "form") return;
   event.preventDefault();
   submit();
 });
 document.addEventListener(
   "toggle",
   ({ target }) => {
-    if (target.id === "adjust") state.adjusting = target.open;
+    if (target.id === "adjust") view.adjusting = target.open;
   },
   true,
 );
 addEventListener("hashchange", () => {
   document.body.classList.remove("still");
-  render();
+  problem = null;
+  draw();
   scrollTo(0, 0);
 });
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") update();
+});
 
-function start(saved) {
-  if (saved?.state?.body) state = { ...fresh(), ...saved.state };
-  if (saved?.language in TEXT) language = saved.language;
-  if (STYLES.includes(saved?.style)) style = saved.style;
-  render();
+if (account) {
+  draft = newDraft();
+  settingUp = !hasPlan();
+  if (!settingUp) language = account.language;
 }
-const hot = window.claude?.hot;
-hot?.snapshot?.(() => ({ state, language, style }));
-if (hot?.ready) hot.ready(start);
-else start(hot?.data);
+if (!account || settingUp) {
+  const chosen = remembered(LANGUAGE);
+  if (chosen in TEXT) language = chosen;
+}
+draw();

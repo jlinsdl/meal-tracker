@@ -101,7 +101,7 @@ describe("signing in on the page", () => {
     expect((await me(browser)).status).toBe(401);
     expect(goesTo(await signIn(browser, "google-owner")).pathname).toBe("/");
     expect(await (await me(browser)).json()).toMatchObject({ targets: { kcal: 2000 } });
-    expect(await (await browser.open("/")).text()).toContain(`${SITE}/mcp`);
+    expect(await (await browser.open("/")).text()).toContain('"kcal":2000');
 
     const stolen = new Map(browser.cookies);
     await browser.open("/logout", {});

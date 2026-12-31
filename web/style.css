@@ -1081,3 +1081,22 @@ code {
 .look.dusk {
   background: #2b1426;
 }
+
+/* Choosing a date */
+form .when {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+form .when input {
+  min-height: 56px;
+  padding: 8px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel, #ffffff);
+  color: var(--ink);
+}
+form.row {
+  margin-top: 0;
+}

@@ -21,6 +21,10 @@ npm run check   # 合併前的全部檢查
 2. 在自己的終端機執行 `npx wrangler secret put GOOGLE_CLIENT_ID` 和 `npx wrangler secret put GOOGLE_CLIENT_SECRET`。
 3. 擁有者執行一次 `npm run owner:link -- https://服務網址`，把自己的 Google 帳號綁到現有資料。
 
+## 網頁
+
+`web/` 是使用者看到的頁面，由同一個服務提供。登入後首頁直接帶著本人的紀錄；沒登入只會看到歡迎畫面。
+
 ## 流程
 
 1. 從 `main` 開分支：`feat/…`、`fix/…`、`chore/…`、`docs/…`。

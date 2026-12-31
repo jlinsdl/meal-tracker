@@ -88,7 +88,7 @@ describe("keeping people apart", () => {
     const queriesIn = (source: string) => [
       ...source.matchAll(/[`"]\s*((?:SELECT|INSERT|UPDATE|DELETE)\b[^`"]*)[`"]/g),
     ];
-    expect([queriesIn(store).length, queriesIn(account).length]).toEqual([10, 10]);
+    expect([queriesIn(store).length, queriesIn(account).length]).toEqual([11, 10]);
     for (const [, query] of [...queriesIn(store), ...queriesIn(account)]) {
       expect(query).toMatch(/user_id|\busers\b.* WHERE id = \?/);
     }

@@ -22,6 +22,8 @@ export function compareToTargets(targets: Nutrients, totals: Nutrients) {
 
 export const MIN_ENTRIES_PER_WEEK = 3;
 const WARM_UP_DAYS = 21;
+/** After a change, weight needs this long to show whether it worked. */
+const SETTLE_DAYS = 14;
 const NEAR_TARGET_KCAL = 100;
 const STEP_KCAL = 150;
 
@@ -40,7 +42,15 @@ function goodRange(direction: Direction, weightKg: number): [low: number, high: 
 }
 
 export type Advice =
-  | { kind: "too_early" | "not_enough_data" | "keep" | "eat_to_target" | "at_safe_minimum" }
+  | {
+      kind:
+        | "too_early"
+        | "recently_changed"
+        | "not_enough_data"
+        | "keep"
+        | "eat_to_target"
+        | "at_safe_minimum";
+    }
   | { kind: "raise_target" | "lower_target"; kcal_target: number };
 
 function average(values: number[]): number | null {
@@ -54,6 +64,8 @@ function average(values: number[]): number | null {
  */
 export function reviewWeek(input: {
   daysSinceStart: number;
+  /** Null when the kcal target has never changed. */
+  daysSinceChange: number | null;
   direction: Direction;
   kcalTarget: number;
   /** Advice never goes below this. Null when the person has not told us about themselves. */
@@ -82,6 +94,7 @@ export function reviewWeek(input: {
 function adviseWeek(
   input: {
     daysSinceStart: number;
+    daysSinceChange: number | null;
     direction: Direction;
     kcalTarget: number;
     restingKcal: number | null;
@@ -95,6 +108,10 @@ function adviseWeek(
   if (trend === null || averageWeight === null) return { kind: "not_enough_data" };
   const [low, high] = goodRange(direction, averageWeight);
   if (trend >= low && trend <= high) return { kind: "keep" };
+
+  if (input.daysSinceChange !== null && input.daysSinceChange < SETTLE_DAYS) {
+    return { kind: "recently_changed" };
+  }
 
   const eatLess = trend > high;
   // Moving towards the goal too fast always needs a change. Otherwise the target is only wrong

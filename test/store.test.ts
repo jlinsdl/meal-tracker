@@ -1,8 +1,9 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import { type NewMeal, Store } from "../src/store";
+import { OWNER } from "./keys";
 
-const store = new Store(env.DB, () => new Date("2026-03-10T13:00:00+08:00"));
+const store = new Store(env.DB, OWNER, () => new Date("2026-03-10T13:00:00+08:00"));
 
 const meal = (changes: Partial<NewMeal> = {}): NewMeal => ({
   request_id: "meal-0001",

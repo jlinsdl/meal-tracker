@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { ActionError, type Actions } from "./actions";
-import { date, mealChanges, newMeal, planInput, preferences, weight } from "./schema";
+import { date, dayMark, mealChanges, newMeal, planInput, preferences, weight } from "./schema";
 
 const PREFIX = "/api/v1/";
 export const MAX_BODY_BYTES = 64 * 1024;
@@ -48,6 +48,15 @@ async function route(request: Request, actions: Actions): Promise<Response> {
         const day = date.parse(id);
         const { weight_kg } = weight.parse(await readJson(request));
         return Response.json(await actions.logWeight(weight_kg, day));
+      }
+      case "DELETE weights/:id":
+        return Response.json(await actions.deleteWeight(date.parse(id)));
+      case "GET days/:id":
+        return Response.json(await actions.getDay(date.parse(id)));
+      case "PUT days/:id": {
+        const day = date.parse(id);
+        const { complete } = dayMark.parse(await readJson(request));
+        return Response.json(await actions.markDay(day, complete));
       }
       case "GET overview":
         return Response.json(await actions.getOverview());

@@ -1,3 +1,5 @@
+import { PRODUCE_GOALS } from "../web/plan.js";
+
 export type Nutrients = { kcal: number; protein_g: number; fat_g: number; carb_g: number };
 
 const NUTRIENTS = ["kcal", "protein_g", "fat_g", "carb_g"] as const;
@@ -18,6 +20,26 @@ export function compareToTargets(targets: Nutrients, totals: Nutrients) {
     if (gap < 0) exceeded[key] = -gap;
   }
   return { missing, exceeded };
+}
+
+export const MAIN_MEALS = ["breakfast", "lunch", "dinner"] as const;
+export type MainMeal = (typeof MAIN_MEALS)[number];
+/** Until someone says which meals they usually eat. Many people skip breakfast. */
+const EXPECTED_MEALS: MainMeal[] = ["lunch", "dinner"];
+
+/** The usual meals that were not logged. Then the day was probably not logged in full. */
+export function missedMeals(usual: MainMeal[] | null, logged: string[]): MainMeal[] {
+  return (usual ?? EXPECTED_MEALS).filter((meal) => !logged.includes(meal));
+}
+
+type Produce = keyof typeof PRODUCE_GOALS;
+const PRODUCE = ["vegetables", "fruit"] as const satisfies Produce[];
+
+/** Vegetables and fruit the day still lacks. Meals without that information count in its favour. */
+export function missingProduce(meals: Record<Produce, boolean | null>[]): Produce[] {
+  return PRODUCE.filter(
+    (food) => meals.filter((meal) => meal[food] !== false).length < PRODUCE_GOALS[food],
+  );
 }
 
 export const MIN_ENTRIES_PER_WEEK = 3;
@@ -72,7 +94,7 @@ export function reviewWeek(input: {
   restingKcal: number | null;
   weights: number[];
   weightsTwoWeeksAgo: number[];
-  /** Total per day, for days with at least one meal logged. */
+  /** Total per day, for days that were logged in full. */
   dailyKcal: number[];
 }) {
   const averageWeight = average(input.weights);

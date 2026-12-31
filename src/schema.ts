@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { MAIN_MEALS } from "./rules";
 
 const kcal = z.number().min(0).max(5000).describe("Energy of the whole portion eaten, in kcal");
 const protein_g = z.number().min(0).max(400).describe("Protein in grams");
@@ -20,6 +21,16 @@ const confidence = z
     "high: read from a nutrition label. low: the photo is unclear or the portion is a guess",
   );
 const meal_type = z.enum(["breakfast", "lunch", "dinner", "snack"]);
+const vegetables = z
+  .boolean()
+  .describe(
+    "Whether the meal has a real portion of vegetables: about half a fist or more. Garnish does not count. Always give this when you can see or know the food",
+  );
+const fruit = z
+  .boolean()
+  .describe(
+    "Whether the meal has a real portion of whole fruit: about half a fist or more. Juice, jam and flavouring do not count. Always give this when you can see or know the food",
+  );
 const note = z.string().trim().max(300);
 const eaten_at = z.iso
   .datetime({ offset: true })
@@ -41,6 +52,8 @@ export const newMeal = z.strictObject({
   fat_g,
   carb_g,
   confidence,
+  vegetables: vegetables.optional(),
+  fruit: fruit.optional(),
   meal_type: meal_type.optional().describe("Leave out unless the user said which meal it was"),
   eaten_at: eaten_at.optional().describe(`${eaten_at.description}. Leave out when eaten just now`),
   note: note.optional(),
@@ -54,6 +67,8 @@ export const mealChanges = z.strictObject({
   fat_g: fat_g.optional(),
   carb_g: carb_g.optional(),
   confidence: confidence.optional(),
+  vegetables: vegetables.optional(),
+  fruit: fruit.optional(),
   meal_type: meal_type.optional(),
   eaten_at: eaten_at.optional(),
   note: note.optional(),
@@ -64,9 +79,23 @@ export const weight = z.strictObject({
   weight_kg: z.number().min(30).max(250).describe("Body weight in kg"),
 });
 
+export const dayMark = z.strictObject({
+  complete: z
+    .boolean()
+    .describe(
+      "true: everything eaten that day is logged, even if a usual meal is missing. false: something is missing",
+    ),
+});
+
 export const preferences = z.strictObject({
   language: z.enum(["zh", "en"]).optional(),
   look: z.enum(["porcelain", "citrus", "dusk"]).optional(),
+  /** Empty when the person has no usual meals. Then no day is taken to be incomplete. */
+  usual_meals: z
+    .array(z.enum(MAIN_MEALS))
+    .transform((meals) => MAIN_MEALS.filter((meal) => meals.includes(meal)))
+    .optional(),
+  ask_missed: z.boolean().optional(),
 });
 
 const timezone = z

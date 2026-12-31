@@ -75,7 +75,7 @@ describe("access", () => {
 
   it("offers writing tools only to a key that may write", async () => {
     const reading = ["get_status", "get_week", "list_meals"];
-    const writing = ["delete_meal", "log_meal", "log_weight", "update_meal"];
+    const writing = ["delete_meal", "log_meal", "log_weight", "mark_day", "update_meal"];
     expect(await toolNames(WRITE_KEY)).toEqual([...reading, ...writing].sort());
     expect(await toolNames(READ_KEY)).toEqual(reading);
     const refused = await call("tools/call", { name: "log_meal", arguments: lunch }, READ_KEY);
@@ -92,6 +92,8 @@ it("tells the assistant when to log and how to reply", async () => {
   });
   expect(result?.serverInfo?.name).toBe("snapeat");
   expect(result?.instructions).toContain("a photo of food with no text");
+  expect(result?.instructions).toContain("No photo is needed");
+  expect(result?.instructions).toContain("ask_about_yesterday");
   expect(result?.instructions).toContain("Do not suggest what to eat for the next meal");
 });
 

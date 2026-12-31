@@ -16,6 +16,8 @@ const meal = (changes: Partial<NewMeal> = {}): NewMeal => ({
   fat_g: 25,
   carb_g: 90,
   confidence: "medium",
+  vegetables: null,
+  fruit: null,
   note: null,
   ...changes,
 });

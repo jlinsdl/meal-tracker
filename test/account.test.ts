@@ -59,6 +59,8 @@ describe("plan", () => {
     expect(await fresh.read()).toEqual({
       language: "zh",
       look: "porcelain",
+      usual_meals: null,
+      ask_missed: true,
       profile: null,
       goal: null,
       weight_kg: null,
@@ -124,6 +126,9 @@ describe("plan", () => {
   });
 
   it("stops weekly advice at resting energy once the person is known", async () => {
+    await env.DB.prepare("UPDATE users SET usual_meals = '[\"lunch\"]' WHERE id = ?")
+      .bind(OWNER)
+      .run();
     await save({ goal_weight_kg: 55, targets: { kcal: 1400 } }, "2026-02-01");
     const store = new Store(env.DB, OWNER, at("2026-03-15"));
     for (const day of ["02-23", "02-24", "02-25", "03-09", "03-10", "03-11"]) {
@@ -141,6 +146,8 @@ describe("plan", () => {
         fat_g: 40,
         carb_g: 170,
         confidence: "high",
+        vegetables: null,
+        fruit: null,
         note: null,
       } as const;
       await store.logMeal({ ...meal, items: [] }, "duet");

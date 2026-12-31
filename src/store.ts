@@ -1,6 +1,15 @@
 import { restingKcal } from "../web/plan.js";
 import { addDays, localDate, weekStart } from "./day";
-import { compareToTargets, directionOf, type Nutrients, reviewWeek, sumNutrients } from "./rules";
+import {
+  compareToTargets,
+  directionOf,
+  type MainMeal,
+  missedMeals,
+  missingProduce,
+  type Nutrients,
+  reviewWeek,
+  sumNutrients,
+} from "./rules";
 
 export type MealType = "breakfast" | "lunch" | "dinner" | "snack";
 
@@ -11,6 +20,9 @@ export type NewMeal = Nutrients & {
   name: string;
   items: string[];
   confidence: "high" | "medium" | "low";
+  /** Null when nobody looked. */
+  vegetables: boolean | null;
+  fruit: boolean | null;
   note: string | null;
 };
 
@@ -27,6 +39,8 @@ type MealRow = Nutrients & {
   name: string;
   items: string;
   confidence: NewMeal["confidence"];
+  vegetables: number | null;
+  fruit: number | null;
   note: string | null;
   source: string;
   deleted_at: string | null;
@@ -41,9 +55,26 @@ type SettingsRow = {
   day_start_hour: number;
 };
 
-export type Meal = Omit<MealRow, "items"> & { items: string[] };
+type Parsed = Pick<NewMeal, "items" | "vegetables" | "fruit">;
+export type Meal = Omit<MealRow, keyof Parsed> & Parsed;
 
-const toMeal = (row: MealRow): Meal => ({ ...row, items: JSON.parse(row.items) });
+export type Day = {
+  date: string;
+  meals: Meal[];
+  /** Usual meals that were not logged. */
+  missed: MainMeal[];
+  /** Whether the day counts towards averages. Today only does once the person says so. */
+  complete: boolean;
+};
+
+const toFlag = (value: number | null) => (value === null ? null : value === 1);
+const fromFlag = (value: boolean | null) => (value === null ? null : Number(value));
+const toMeal = (row: MealRow): Meal => ({
+  ...row,
+  items: JSON.parse(row.items),
+  vegetables: toFlag(row.vegetables),
+  fruit: toFlag(row.fruit),
+});
 
 /** One person's records. Every query is limited to `userId`. */
 export class Store {
@@ -72,8 +103,9 @@ export class Store {
     const result = await this.db
       .prepare(
         `INSERT INTO meals (id, user_id, request_id, eaten_at, local_date, meal_type, name, items, kcal,
-           protein_g, fat_g, carb_g, confidence, note, source, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           protein_g, fat_g, carb_g, confidence, vegetables, fruit, note, source, created_at,
+           updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT (user_id, request_id) DO NOTHING`,
       )
       .bind(
@@ -90,6 +122,8 @@ export class Store {
         meal.fat_g,
         meal.carb_g,
         meal.confidence,
+        fromFlag(meal.vegetables),
+        fromFlag(meal.fruit),
         meal.note,
         source,
         now,
@@ -113,9 +147,11 @@ export class Store {
     if (!current) return null;
 
     const now = this.now().toISOString();
-    const { deleted, eaten_at, items, ...rest } = changes;
+    const { deleted, eaten_at, items, vegetables, fruit, ...rest } = changes;
     const next: MealRow = { ...current, ...rest };
     if (items) next.items = JSON.stringify(items);
+    if (vegetables !== undefined) next.vegetables = fromFlag(vegetables);
+    if (fruit !== undefined) next.fruit = fromFlag(fruit);
     if (eaten_at) {
       next.eaten_at = eaten_at.toISOString();
       next.local_date = await this.dateOf(eaten_at);
@@ -125,8 +161,8 @@ export class Store {
     await this.db
       .prepare(
         `UPDATE meals SET eaten_at = ?, local_date = ?, meal_type = ?, name = ?, items = ?,
-           kcal = ?, protein_g = ?, fat_g = ?, carb_g = ?, confidence = ?, note = ?,
-           deleted_at = ?, updated_at = ?
+           kcal = ?, protein_g = ?, fat_g = ?, carb_g = ?, confidence = ?, vegetables = ?,
+           fruit = ?, note = ?, deleted_at = ?, updated_at = ?
          WHERE user_id = ? AND id = ?`,
       )
       .bind(
@@ -140,6 +176,8 @@ export class Store {
         next.fat_g,
         next.carb_g,
         next.confidence,
+        next.vegetables,
+        next.fruit,
         next.note,
         next.deleted_at,
         now,
@@ -180,32 +218,108 @@ export class Store {
       .run();
   }
 
+  /** False when no weight was logged on that day. */
+  async deleteWeight(date: string): Promise<boolean> {
+    const { meta } = await this.db
+      .prepare("DELETE FROM weights WHERE user_id = ? AND local_date = ?")
+      .bind(this.userId, date)
+      .run();
+    return meta.changes > 0;
+  }
+
   async dayStatus(date: string) {
     const [targets, meals] = await Promise.all([this.targetsOn(date), this.listMeals(date, date)]);
     const totals = sumNutrients(meals);
-    return { date, meals, targets, totals, ...compareToTargets(targets, totals) };
+    return {
+      date,
+      meals,
+      targets,
+      totals,
+      ...compareToTargets(targets, totals),
+      missing_foods: missingProduce(meals),
+    };
+  }
+
+  /** Every day with at least one meal, and whether it was logged in full. */
+  async days(from: string, to: string): Promise<Day[]> {
+    const [meals, marks, { usual_meals }, today] = await Promise.all([
+      this.listMeals(from, to),
+      this.dayMarks(from, to),
+      this.habits(),
+      this.today(),
+    ]);
+    return [...Map.groupBy(meals, (meal) => meal.local_date)].map(([date, eaten]) => {
+      const mark = marks.get(date);
+      const missed = mark
+        ? []
+        : missedMeals(
+            usual_meals,
+            eaten.map((meal) => meal.meal_type),
+          );
+      return {
+        date,
+        meals: eaten,
+        missed,
+        complete: mark ?? (date < today && missed.length === 0),
+      };
+    });
+  }
+
+  /** What the person says about a day counts for more than their usual meals. */
+  async markDay(date: string, complete: boolean): Promise<void> {
+    await this.db
+      .prepare(
+        `INSERT INTO days (user_id, local_date, complete, updated_at) VALUES (?, ?, ?, ?)
+         ON CONFLICT (user_id, local_date) DO UPDATE SET complete = excluded.complete,
+           updated_at = excluded.updated_at`,
+      )
+      .bind(this.userId, date, Number(complete), this.now().toISOString())
+      .run();
+  }
+
+  async habits(): Promise<{ usual_meals: MainMeal[] | null; ask_missed: boolean }> {
+    const row = await this.db
+      .prepare("SELECT usual_meals, ask_missed FROM users WHERE id = ?")
+      .bind(this.userId)
+      .first<{ usual_meals: string | null; ask_missed: number }>();
+    if (!row) throw new Error("user_missing");
+    return {
+      usual_meals: row.usual_meals ? JSON.parse(row.usual_meals) : null,
+      ask_missed: row.ask_missed === 1,
+    };
+  }
+
+  private async dayMarks(from: string, to: string): Promise<Map<string, boolean>> {
+    const { results } = await this.db
+      .prepare(
+        "SELECT local_date, complete FROM days WHERE user_id = ? AND local_date BETWEEN ? AND ?",
+      )
+      .bind(this.userId, from, to)
+      .all<{ local_date: string; complete: number }>();
+    return new Map(results.map((row) => [row.local_date, row.complete === 1]));
   }
 
   async weekReview(date: string) {
     const start = weekStart(date);
     const end = addDays(start, 6);
     const earlier = addDays(start, -14);
-    const [settings, targets, profile, meals, weights, earlierWeights] = await Promise.all([
+    const [settings, targets, profile, days, weights, earlierWeights] = await Promise.all([
       this.settings(),
       this.targetsOn(date),
       this.profile(),
-      this.listMeals(start, end),
+      this.days(start, end),
       this.weights(start, end),
       this.weights(earlier, addDays(earlier, 6)),
     ]);
     const changed = await this.kcalChangedOn(date, targets.kcal);
     const daysSince = (day: string) => (Date.parse(date) - Date.parse(day)) / 86_400_000;
-    const byDay = Map.groupBy(meals, (meal) => meal.local_date);
+    const complete = days.filter((day) => day.complete);
     return {
       from: start,
       to: end,
       weight_entries: weights.length,
-      days_logged: byDay.size,
+      days_logged: days.length,
+      days_complete: complete.length,
       ...reviewWeek({
         daysSinceStart: daysSince(settings.start_date),
         daysSinceChange: changed ? daysSince(changed) : null,
@@ -221,7 +335,7 @@ export class Store {
           }),
         weights,
         weightsTwoWeeksAgo: earlierWeights,
-        dailyKcal: [...byDay.values()].map((day) => sumNutrients(day).kcal),
+        dailyKcal: complete.map(({ meals }) => sumNutrients(meals).kcal),
       }),
     };
   }

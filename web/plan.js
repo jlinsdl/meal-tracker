@@ -3,6 +3,11 @@
 const KCAL_PER_KG = 7700;
 const ACTIVITY = { sitting: 1.4, moving: 1.6, physical: 1.8 };
 const MIN_BMI = 18.5;
+/** How many meals a day should have a real portion of these. */
+export const PRODUCE_GOALS = { vegetables: 2, fruit: 1 };
+/** More protein than this in one sitting adds little. */
+const MOST_PROTEIN_PER_MEAL = 40;
+
 const MAX_KCAL = 6000;
 const round = (value, step) => Math.round(value / step) * step;
 
@@ -60,4 +65,10 @@ export function goalProblem(body, goal, days, resting, targets) {
 /** Faster than this is hard to keep up and loses muscle, or adds mostly fat. */
 export function paceIsFast(perWeek, weight) {
   return perWeek > 0 ? perWeek > weight * 0.005 : -perWeek > weight * 0.0075;
+}
+
+/** Protein to aim for in one sitting: the day's target over the usual meals and one snack. */
+export function proteinPerMeal(target, usualMeals) {
+  const sittings = (usualMeals?.length || 3) + 1;
+  return Math.min(Math.round(target / sittings / 5) * 5, MOST_PROTEIN_PER_MEAL);
 }

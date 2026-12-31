@@ -9,7 +9,7 @@ import {
   suggest,
 } from "../web/plan.js";
 import { localDate } from "./day";
-import type { Nutrients } from "./rules";
+import type { MainMeal, Nutrients } from "./rules";
 import type { planInput, preferences } from "./schema";
 
 const DAY = 86_400_000;
@@ -50,9 +50,12 @@ export class Account {
   /** `profile`, `goal`, `targets` and `weight_kg` are null until the person has made a plan. */
   async read() {
     const [user, profile, goal, targets, weighed] = await Promise.all([
-      this.first<{ language: string; look: string }>(
-        "SELECT language, look FROM users WHERE id = ?",
-      ),
+      this.first<{
+        language: string;
+        look: string;
+        usual_meals: string | null;
+        ask_missed: number;
+      }>("SELECT language, look, usual_meals, ask_missed FROM users WHERE id = ?"),
       this.first<Profile>(
         "SELECT height_cm, birth_year, sex, activity, sessions FROM profiles WHERE user_id = ?",
       ),
@@ -70,15 +73,27 @@ export class Account {
     ]);
     if (!user) throw new Error("user_missing");
     const weight_kg = weighed?.weight_kg ?? goal?.start_weight_kg ?? null;
-    return { ...user, profile, goal, weight_kg, targets };
+    const habits = {
+      usual_meals: user.usual_meals ? (JSON.parse(user.usual_meals) as MainMeal[]) : null,
+      ask_missed: user.ask_missed === 1,
+    };
+    return { ...user, ...habits, profile, goal, weight_kg, targets };
   }
 
-  async setPreferences({ language, look }: z.output<typeof preferences>) {
+  async setPreferences(input: z.output<typeof preferences>) {
+    const { language, look, usual_meals, ask_missed } = input;
     await this.db
       .prepare(
-        "UPDATE users SET language = coalesce(?, language), look = coalesce(?, look) WHERE id = ?",
+        `UPDATE users SET language = coalesce(?, language), look = coalesce(?, look),
+           usual_meals = coalesce(?, usual_meals), ask_missed = coalesce(?, ask_missed) WHERE id = ?`,
       )
-      .bind(language ?? null, look ?? null, this.userId)
+      .bind(
+        language ?? null,
+        look ?? null,
+        usual_meals ? JSON.stringify(usual_meals) : null,
+        ask_missed === undefined ? null : Number(ask_missed),
+        this.userId,
+      )
       .run();
     return this.read();
   }

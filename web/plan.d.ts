@@ -37,3 +37,5 @@ export function goalProblem(
 ): Problem | null;
 export function paceIsFast(perWeek: number, weight: number): boolean;
 export function isUnbalanced(targets: Targets): boolean;
+export const PRODUCE_GOALS: { vegetables: number; fruit: number };
+export function proteinPerMeal(target: number, usualMeals: string[] | null): number;

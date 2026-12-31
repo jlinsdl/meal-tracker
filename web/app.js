@@ -4,7 +4,9 @@ import {
   goalProblem,
   isUnbalanced,
   kcalFromNutrients,
+  PRODUCE_GOALS,
   paceIsFast,
+  proteinPerMeal,
   suggest,
 } from "./plan.js";
 import { TEXT } from "./text.js";
@@ -14,10 +16,14 @@ const DAY = 86_400_000;
 const UNITS = { kcal: "kcal", protein: "g", carb: "g", fat: "g" };
 const MACROS = ["protein", "carb", "fat"];
 const STYLES = ["porcelain", "citrus", "dusk"];
-const SETUP = ["look", "body", "about", "activity", "workouts", "goal", "plan", "connect"];
+const SETUP = ["look", "body", "about", "activity", "workouts", "goal", "plan", "meals", "connect"];
 // The answers a plan is made from, in the order they are asked.
 const QUESTIONS = ["body", "about", "activity", "workouts", "goal"];
 const PAGES = ["today", "progress", "me"];
+const MAIN_MEALS = ["breakfast", "lunch", "dinner"];
+const MEAL_TYPES = [...MAIN_MEALS, "snack"];
+// The most the service accepts for one meal
+const MOST = { kcal: 5000, protein_g: 400, carb_g: 800, fat_g: 400 };
 const MONTHS = [3, 6, 12];
 const CHART_DAYS = 28;
 const ADDRESS = `${location.origin}/mcp`;
@@ -61,6 +67,11 @@ let cameFrom = "me";
 let problem = null;
 let saving = false;
 const view = { nutrient: "kcal", day: 6, adjusting: false };
+/* The day being looked back on, as the service keeps it, and the meal being changed */
+let record = null;
+let loading = null;
+let edit = null;
+let mealFrom = "today";
 
 const byName = ({ kcal, protein_g, carb_g, fat_g }) => ({
   kcal,
@@ -83,6 +94,8 @@ function newDraft() {
     },
     goal: { weight: goal?.goal_weight_kg ?? null, date: goal?.goal_date ?? inMonths(6) },
     custom: hasPlan() ? savedTargets() : {},
+    meals: account.usual_meals ?? MAIN_MEALS,
+    ask: account.ask_missed,
   };
 }
 function plan() {
@@ -133,8 +146,8 @@ function loadFonts() {
 
 /* Talking to the service */
 class SaveError extends Error {
-  constructor(problem) {
-    super("not_saved");
+  constructor({ error, problem }) {
+    super(error);
     this.problem = problem;
   }
 }
@@ -146,7 +159,7 @@ async function call(method, path, body) {
   });
   if (response.status === 401) location.reload(); // signed out: the page returns to the start
   const answer = await response.json();
-  if (!response.ok) throw new SaveError(answer.problem);
+  if (!response.ok) throw new SaveError(answer);
   return answer;
 }
 async function savePreferences(choice) {
@@ -177,9 +190,47 @@ async function savePlan() {
   });
   account = await call("GET", "overview");
 }
+/** Saves a change to the records and reads them again. `undo` offers a way back. */
+async function change(work, done, undo) {
+  if (saving) return null;
+  saving = true;
+  try {
+    await work();
+  } catch (error) {
+    return error;
+  } finally {
+    saving = false;
+  }
+  toast(done, undo);
+  try {
+    account = await call("GET", "overview");
+    if (record) record = await call("GET", `days/${record.date}`);
+  } catch {
+    record = null; // Saved, but not read again: the day loads when it is next shown.
+  }
+  return null;
+}
+/** The same, for buttons that have no form to show a problem in. */
+async function changeHere(work, done, undo) {
+  if (await change(work, done, undo)) toast(t("setup.failed"));
+  refresh();
+}
+async function loadDay(date) {
+  if (loading === date) return;
+  loading = date;
+  try {
+    record = await call("GET", `days/${date}`);
+  } catch {
+    record = { date, failed: true };
+  }
+  loading = null;
+  if (place() === `day-${date}`) refresh();
+}
 /** Meals are logged in another app, so look for new ones when the person comes back. */
 async function update() {
-  if (!account || !PAGES.includes(place())) return;
+  if (!account) return;
+  if (place().startsWith("day-")) return loadDay(record?.date ?? today());
+  if (!PAGES.includes(place())) return;
   try {
     const latest = await call("GET", "overview");
     if (!PAGES.includes(place()) || JSON.stringify(latest) === JSON.stringify(account)) return;
@@ -192,7 +243,9 @@ async function update() {
   }
 }
 
-/* Where we are: #body … #connect, #today, #progress or #me */
+/* Where we are: #body … #connect, #today, #progress, #me, #day-2026-03-10 or #meal-<id> */
+const findMeal = (id) =>
+  [...(record?.meals ?? []), ...account.log.meals].find((meal) => meal.id === id);
 const firstUnanswered = () =>
   QUESTIONS.find((screen) => {
     const found = findProblem(screen);
@@ -202,7 +255,14 @@ const firstUnanswered = () =>
 function place() {
   if (!account) return "welcome";
   const asked = location.hash.slice(1);
-  if (!hasPlan() && (asked === "connect" || !SETUP.includes(asked))) return SETUP[0];
+  const needsPlan = asked === "connect" || asked === "meals" || !SETUP.includes(asked);
+  if (!hasPlan() && needsPlan) return SETUP[0];
+  const [name, detail] = asked.split(/-(.*)/);
+  if (name === "day") {
+    const isPast = /^\d{4}-\d\d-\d\d$/.test(detail) && detail <= today();
+    return isPast ? asked : `day-${today()}`;
+  }
+  if (name === "meal") return findMeal(detail) ? asked : "today";
   if (PAGES.includes(asked)) return asked;
   if (!SETUP.includes(asked)) return "today";
   const missing = asked === "plan" || QUESTIONS.includes(asked) ? firstUnanswered() : undefined;
@@ -213,13 +273,24 @@ function open(screen) {
   else location.hash = screen;
 }
 let toastTimer;
-function toast(text) {
+function toast(text, undo) {
+  const hide = () => {
+    $("toast").hidden = true;
+  };
   $("toast").textContent = text;
   $("toast").hidden = false;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => {
-    $("toast").hidden = true;
-  }, 2400);
+  toastTimer = setTimeout(hide, undo ? 8000 : 2400);
+  if (!undo) return;
+  const button = Object.assign(document.createElement("button"), {
+    type: "button",
+    textContent: t("edit.undo"),
+  });
+  button.addEventListener("click", () => {
+    hide();
+    undo();
+  });
+  $("toast").append(button);
 }
 
 /* Shared pieces */
@@ -280,6 +351,9 @@ const questions = {
         )}<p class="hint" id="balance">${balance()}</p><button type="button" class="text" id="reset">${t("plan.reset")}</button></details>
       <p class="fine">${t("plan.medical")}</p>`;
   },
+  meals: () =>
+    `<h1>${t("habits.title")}</h1><p class="lead">${t("habits.lead")}</p><div class="picks three">${MAIN_MEALS.map((name) => `<button type="button" class="pick" id="habit-${name}" data-habit="${name}" aria-pressed="${draft.meals.includes(name)}">${t(`meal.${name}`)}</button>`).join("")}</div><p class="hint">${draft.meals.length ? t("habits.portion", proteinPerMeal(account.targets.protein_g, draft.meals)) : t("habits.varies")}</p>
+    <div class="stepper"><span>${t("habits.ask")}</span><div class="picks two">${[true, false].map((ask) => `<button type="button" class="pick" id="ask-${ask}" data-ask="${ask}" aria-pressed="${draft.ask === ask}">${t(ask ? "habits.yes" : "habits.no")}</button>`).join("")}</div></div><p class="hint">${t("habits.askText")}</p>`,
   connect:
     () => `<h1>${t("connect.title")}</h1><p class="lead">${t("connect.lead")}</p><ol class="steps">
     <li><p>${t("connect.one")}</p><code id="address">${ADDRESS}</code><button type="button" id="copy">${t("connect.copy")}</button></li>
@@ -317,7 +391,7 @@ function setup(screen) {
   const label =
     screen === "connect" || (screen === "look" && !settingUp)
       ? "connect.finish"
-      : screen === "plan" && !settingUp
+      : ["plan", "meals"].includes(screen) && !settingUp
         ? "setup.save"
         : "setup.next";
   const back =
@@ -326,6 +400,188 @@ function setup(screen) {
       : `<button type="button" class="round" id="back" aria-label="${t("setup.back")}">${icon("back")}</button>`;
   return `<section class="setup"><div class="bar">${back}${settingUp ? `<div class="progress" role="img" aria-label="${t("setup.progress", step, SETUP.length)}"><i style="width:${(step / SETUP.length) * 100}%"></i></div>` : ""}</div>
     <form id="form" novalidate>${questions[screen]()}<p class="problem" id="problem" role="alert"${problem ? "" : " hidden"}>${problem ?? ""}</p><button class="main" id="next">${t(label)}</button></form></section>`;
+}
+
+/* Meals, as shown today and on any other day */
+const portion = () => proteinPerMeal(account.targets.protein_g, account.usual_meals);
+const isEnough = (meal) => Math.round(meal.protein_g) >= portion();
+const answer = (value) =>
+  t(value === null ? "produce.unknown" : value ? "produce.yes" : "produce.no");
+function mealList(meals) {
+  const rows = meals.map((meal) => {
+    const enough = isEnough(meal)
+      ? ` <span class="enough" role="img" aria-label="${t("meals.enough")}">✓</span>`
+      : "";
+    const facts = [
+      ...MACROS.map((key) => [t(`nutrient.${key}`), show(byName(meal)[key], "g")]),
+      ...Object.keys(PRODUCE_GOALS).map((food) => [t(`produce.${food}`), answer(meal[food])]),
+    ];
+    return `<li><details><summary><time>${meal.time.slice(-5)}</time><span><b>${safe(meal.name)}</b><small>${t(`meal.${meal.meal_type}`)}・${t("nutrient.protein")} ${show(meal.protein_g, "g")}${enough}</small></span><strong>${whole(meal.kcal)}<small> kcal</small></strong></summary>
+      <p>${facts.map(([name, value]) => `<span>${name} <b>${value}</b></span>`).join("")}</p>${[
+        meal.items.join(t("list.comma")),
+        meal.note,
+      ]
+        .filter(Boolean)
+        .map((text) => `<p>${safe(text)}</p>`)
+        .join("")}<p><a href="#meal-${meal.id}">${t("edit.open")}</a></p></details></li>`;
+  });
+  return `<ul class="list">${rows.join("")}</ul>${meals.some(isEnough) ? `<p class="fine">${t("meals.portion", portion())}</p>` : ""}`;
+}
+/** Meals with a real portion of vegetables or fruit. Earlier meals do not say. */
+function produce(meals) {
+  const counts = Object.entries(PRODUCE_GOALS).map(([food, goal]) => {
+    const known = meals.filter((meal) => meal[food] !== null);
+    const count = known.filter((meal) => meal[food]).length;
+    const amount = known.length ? `<b>${count}</b> / ${goal}` : t("produce.unknown");
+    return `<span>${t(`produce.${food}`)} ${amount}</span>`;
+  });
+  return `<p class="produce">${counts.join("")}</p>`;
+}
+
+/* Any day, to look back on and correct */
+function dayPage(date) {
+  const isToday = date === today();
+  const ready = record?.date === date;
+  if (!ready) loadDay(date);
+  const step = (days) => {
+    const next = asDate(date);
+    next.setDate(next.getDate() + days);
+    return asDay(next);
+  };
+  const picker = `<div class="days"><a class="button round" href="#day-${step(-1)}" aria-label="${t("day.before")}">${icon("back")}</a><input id="day" type="date" value="${date}" max="${today()}" aria-label="${t("day.choose")}"><a class="button round" ${isToday ? 'aria-disabled="true"' : `href="#day-${step(1)}"`} aria-label="${t("day.after")}">${icon("next")}</a></div>`;
+  let content = `<p class="lead">${t("day.loading")}</p>`;
+  if (ready && record.failed) {
+    content = `<p class="lead">${t("day.failed")}</p><button type="button" id="retry">${t("day.retry")}</button>`;
+  } else if (ready) {
+    const { meals, totals, targets, complete, missed } = record;
+    const state = complete
+      ? `<p class="fine">${t("day.complete")} <button type="button" class="text" id="mark-false" data-mark="false">${t("day.notWhole")}</button></p>`
+      : `<p class="fine">${missingText(missed)}</p><button type="button" id="mark-true" data-mark="true">${t("day.whole")}</button>`;
+    content = `${meals.length ? `<p class="lead">${t("day.eaten", totals.kcal, targets.kcal)}</p>${mealList(meals)}${isToday ? "" : `<div class="row">${state}</div>`}` : `<p class="lead">${t("week.missed")}</p>`}
+      <p class="fine">${t("day.add")}</p>
+      <form id="weightForm" novalidate>${stepper("dayWeight", t("day.weight"), record.typed ?? record.weight_kg, "kg", 0.1)}<div class="row"><button class="main">${t("setup.save")}</button>${record.weight_kg ? `<button type="button" class="text" id="removeWeight">${t("edit.delete")}</button>` : ""}</div></form>`;
+  }
+  return `<section class="wrap narrow block"><h1>${t("day.title")}</h1>${picker}${content}</section>`;
+}
+const missingText = (missed) =>
+  missed.length
+    ? t(
+        "day.missed",
+        missed.map((meal) => t(`meal.${meal}`)),
+      )
+    : t("day.partial");
+
+/* Changing one meal */
+function startEdit(id) {
+  const meal = findMeal(id);
+  const rounded = (key) => String(Math.round(meal[key] * 10) / 10);
+  const value = {
+    name: meal.name,
+    meal_type: meal.meal_type,
+    time: meal.time.replace(" ", "T"),
+    items: meal.items.join(t("list.comma")),
+    ...Object.fromEntries(Object.keys(MOST).map((key) => [key, rounded(key)])),
+    vegetables: meal.vegetables,
+    fruit: meal.fruit,
+    note: meal.note ?? "",
+  };
+  edit = { id, before: { ...value }, value };
+}
+function mealPage(id) {
+  if (edit?.id !== id) startEdit(id);
+  const { value } = edit;
+  const field = (key, name, input) =>
+    `<label class="field"><span>${name}</span>${input(`id="f-${key}" data-field="${key}" value="${safe(value[key])}"`)}</label>`;
+  const text = (max) => (common) => `<input type="text" maxlength="${max}" ${common}>`;
+  const choice = (key, option, name) =>
+    `<button type="button" class="pick" id="f-${key}-${option}" data-choose="${key}" data-value="${option}" aria-pressed="${value[key] === option}">${name}</button>`;
+  const names = { kcal: "kcal", protein_g: "protein", carb_g: "carb", fat_g: "fat" };
+  return `<section class="setup"><div class="bar"><button type="button" class="round" id="leaveMeal" aria-label="${t("setup.back")}">${icon("back")}</button></div>
+    <form id="mealForm" novalidate><h1>${t("edit.title")}</h1>${field("name", t("edit.name"), text(100))}
+    <div class="picks numbers small">${MEAL_TYPES.map((type) => choice("meal_type", type, t(`meal.${type}`))).join("")}</div>
+    ${field("time", t("edit.time"), (common) => `<input type="datetime-local" max="${today() > asDay(new Date()) ? today() : asDay(new Date())}T23:59" ${common}>`)}
+    <div class="picks two">${Object.entries(names)
+      .map(([key, name]) =>
+        field(
+          key,
+          `${t(`nutrient.${name}`)} (${UNITS[name]})`,
+          (common) => `<input type="number" inputmode="decimal" step="any" min="0" ${common}>`,
+        ),
+      )
+      .join("")}</div>
+    ${Object.keys(PRODUCE_GOALS)
+      .map(
+        (food) =>
+          `<div class="stepper"><span>${t(`produce.${food}`)}</span><div class="picks two small">${[true, false].map((has) => choice(food, has, t(has ? "produce.yes" : "produce.no"))).join("")}</div></div>`,
+      )
+      .join("")}
+    ${field("items", t("edit.items"), text(600))}${field("note", t("edit.note"), text(300))}
+    <p class="problem" id="problem" role="alert"${problem ? "" : " hidden"}>${problem ?? ""}</p><button class="main">${t("setup.save")}</button><button type="button" class="text" id="removeMeal">${t("edit.deleteMeal")}</button></form></section>`;
+}
+/** A time as the person reads it, with the offset their own time zone had at that moment. */
+function withOffset(time) {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: account.goal.timezone,
+    timeZoneName: "longOffset",
+  }).formatToParts(Date.parse(`${time}Z`));
+  const offset = parts.find(({ type }) => type === "timeZoneName").value.slice(3);
+  return `${time}:00${offset || "+00:00"}`;
+}
+/** Only what was changed is sent, so nothing else can be overwritten. */
+function mealChanges() {
+  const { before, value } = edit;
+  const changed = Object.keys(value).filter((key) => value[key] !== before[key]);
+  const convert = {
+    time: () => ["eaten_at", withOffset(value.time)],
+    items: () => ["items", splitItems(value.items)],
+  };
+  return Object.fromEntries(
+    changed.map((key) => convert[key]?.() ?? [key, key in MOST ? Number(value[key]) : value[key]]),
+  );
+}
+const splitItems = (text) =>
+  text
+    .split(/[、,，\n]/)
+    .map((item) => item.trim())
+    .filter(Boolean);
+function mealProblem({ name, time, items, ...value }) {
+  if (!name.trim()) return "problem.name";
+  if (!time) return "problem.time";
+  const isBad = (key) => {
+    const amount = Number(value[key]);
+    return value[key].trim() === "" || !(amount >= 0 && amount <= MOST[key]);
+  };
+  if (Object.keys(MOST).some(isBad)) return "problem.amount";
+  const list = splitItems(items);
+  return list.length > 20 || list.some((item) => item.length > 60) ? "problem.items" : null;
+}
+async function submitMeal() {
+  const found = mealProblem(edit.value);
+  if (found) return showProblem(t(found));
+  const { id } = edit;
+  const changes = mealChanges();
+  if (Object.keys(changes).length) {
+    const error = await change(() => call("PATCH", `meals/${id}`, changes), t("setup.saved"));
+    if (error) {
+      const isFuture = error.message === "eaten_at_in_future";
+      return showProblem(t(isFuture ? "problem.future" : "setup.failed"));
+    }
+  }
+  open(mealFrom);
+}
+async function removeMeal() {
+  const { id } = edit;
+  const restore = () =>
+    changeHere(() => call("PATCH", `meals/${id}`, { restore: true }), t("edit.restored"));
+  const error = await change(() => call("DELETE", `meals/${id}`), t("edit.deleted"), restore);
+  if (error) return showProblem(t("setup.failed"));
+  open(mealFrom);
+}
+function submitWeight() {
+  const kg = record.typed ?? record.weight_kg;
+  if (!(kg >= 30 && kg <= 250)) return toast(t("problem.weight"));
+  const { date } = record;
+  changeHere(() => call("PUT", `weights/${date}`, { weight_kg: kg }), t("setup.saved"));
 }
 
 /* Today */
@@ -361,15 +617,9 @@ function todayPage() {
     );
   }
   const word = left > 0 ? "today.left" : left < 0 ? "today.over" : "today.met";
-  const list = meals
-    .map(
-      (meal) =>
-        `<li><details><summary><time>${meal.time.slice(-5)}</time><span><b>${safe(meal.name)}</b><small>${t(`meal.${meal.meal_type}`)}</small></span><strong>${whole(meal.kcal)}<small> kcal</small></strong></summary><p>${MACROS.map((key) => `<span>${t(`nutrient.${key}`)} <b>${whole(byName(meal)[key])} g</b></span>`).join("")}</p>${meal.items.length ? `<p>${safe(meal.items.join(t("list.comma")))}</p>` : ""}</details></li>`,
-    )
-    .join("");
   return `<section class="hero"><div class="wrap cols"><div class="picture"><div class="dish">${dish(style, Math.min(totals.kcal / targets.kcal, 1))}<p><span>${t(word)}</span><b>${whole(Math.abs(left))}</b><span>kcal</span></p></div><p class="eaten">${t("today.eaten", totals.kcal, targets.kcal)}</p></div>
-    <div class="words"><p class="date">${dayText(asDate(today()), { month: "long", day: "numeric", weekday: "long" })}</p><h1>${title}</h1><p class="lead">${text}</p>${macros(targets, totals)}<a class="button main" href="https://claude.ai/new" target="_blank" rel="noopener">${t("today.log")}</a></div></div></section>
-    ${list ? `<section class="wrap block"><h2>${t("meals.title")}</h2><ul class="list">${list}</ul><p class="fine">${t("meals.edit")}</p></section>` : ""}`;
+    <div class="words"><p class="date">${dayText(asDate(today()), { month: "long", day: "numeric", weekday: "long" })}</p><h1>${title}</h1><p class="lead">${text}</p>${macros(targets, totals)}${meals.length ? produce(meals) : ""}<a class="button main" href="https://claude.ai/new" target="_blank" rel="noopener">${t("today.log")}</a></div></div></section>
+    <section class="wrap block">${meals.length ? `<h2>${t("meals.title")}</h2>${mealList(meals)}<p class="fine">${t("meals.edit")}</p>` : ""}<p><a href="#day-${today()}">${t("day.all")}</a></p></section>`;
 }
 
 /* Progress */
@@ -388,7 +638,7 @@ function progressPage() {
   const share = Math.abs(distance) < 0.1 ? 1 : (now - goal.start_weight_kg) / distance;
   const { title, text, choice = "" } = headline(now, distance);
   return `<section class="hero"><div class="wrap narrow"><h1>${title}</h1><p class="lead">${text}</p>${choice}${path(now.toFixed(1), share, goal.goal_weight_kg, goal.goal_date)}</div></section>
-    <section class="wrap block cols even"><div class="card">${week()}</div><div class="card"><h2>${t("weight.title")}</h2>${weightChart(weights)}</div></section>`;
+    <section class="wrap block cols even"><div class="card">${week()}</div><div class="card"><h2>${t("weight.title")}</h2>${weightChart(weights)}<p><a href="#day-${today()}">${t("day.editWeight")}</a></p></div></section>`;
 }
 /** The service decides what to suggest. The page only finds the words. */
 function headline(now, distance) {
@@ -434,18 +684,25 @@ function week() {
   const values = days.map((day) => byName(day)[key]);
   const top = Math.max(...values, target) * 1.12;
   const height = (value) => (value / top) * 100;
+  const isPartial = (day) => day.meals > 0 && !day.complete && day.date !== today();
   const amount = (i) => (days[i].meals ? show(values[i], UNITS[key]) : t("week.missed"));
   const bars = days
     .map(({ date }, i) => {
       const label = `${dayText(asDate(date), { month: "numeric", day: "numeric" })} ${amount(i)}`;
-      return `<button type="button" id="day-${i}" data-day="${i}" aria-pressed="${i === view.day}" aria-label="${label}"><span><i style="height:${height(values[i])}%"></i></span>${dayText(asDate(date), { weekday: t("weekday") })}</button>`;
+      return `<button type="button" id="day-${i}" data-day="${i}"${isPartial(days[i]) ? ' class="partial"' : ""} aria-pressed="${i === view.day}" aria-label="${label}"><span><i style="height:${height(values[i])}%"></i></span>${dayText(asDate(date), { weekday: t("weekday") })}</button>`;
     })
     .join("");
   const chosen = asDate(days[view.day].date);
   const day = dayText(chosen, { month: "numeric", day: "numeric", weekday: "short" });
   return `<h2>${t("week.title", days.filter(({ meals }) => meals).length)}</h2><div class="tabs" role="group" aria-label="${t("week.choose")}">${["kcal", "protein"].map((name) => `<button type="button" id="week-${name}" data-nutrient="${name}" aria-pressed="${name === key}">${t(`nutrient.${name}`)}</button>`).join("")}</div>
     <div class="week">${bars}<div class="target" style="--at:${height(target)}"><span>${t("week.target")} ${whole(target)}</span></div></div>
-    <p class="note" role="status">${t("week.note", day, amount(view.day))}</p>`;
+    <p class="note" role="status">${t("week.note", day, amount(view.day))}${isPartial(days[view.day]) ? `<br>${missingText(days[view.day].missed)}` : ""}</p>${key === "protein" ? `<p class="fine">${proteinText(days)}</p>` : ""}${days.some(isPartial) ? `<p class="fine">${t("week.partial")}</p>` : ""}<p><a href="#day-${days[view.day].date}">${t("day.open")}</a></p>`;
+}
+/** Only whole days say how protein was spread. */
+function proteinText(days) {
+  const whole = days.filter((day) => day.complete);
+  if (!whole.length) return t("meals.portion", portion());
+  return t("week.protein", mean(whole.map((day) => day.protein_meals)), portion());
 }
 /** A dot for every weighing, and a line through the average of each seven days. */
 function weightChart(weights) {
@@ -478,6 +735,8 @@ function mePage() {
   const { profile, goal, targets, weight_kg } = account;
   const age = profile && Number(today().slice(0, 4)) - profile.birth_year;
   const unset = t("me.unset");
+  const usual = account.usual_meals?.map((meal) => t(`meal.${meal}`)).join(t("list.comma"));
+  const habits = usual === "" ? t("me.varies") : (usual ?? unset);
   const rows = [
     ["look", t("me.look"), t(`style.${style}`)],
     ["body", t("me.body"), `${profile ? `${profile.height_cm} cm・` : ""}${weight_kg} kg`],
@@ -490,6 +749,8 @@ function mePage() {
       `${goal.goal_weight_kg} kg・${t("progress.when", asDate(goal.goal_date))}`,
     ],
     ["plan", t("me.plan"), show(targets.kcal, "kcal")],
+    ["meals", t("me.meals"), habits],
+    [`day-${today()}`, t("day.title"), t("me.records")],
     ["connect", "Claude", t("me.connect")],
   ];
   return `<section class="wrap narrow block"><h1>${t("me.title")}</h1><ul class="list rows">${rows.map(([screen, name, value]) => `<li><a href="#${screen}"><span>${name}</span><b>${value}</b>${icon("next")}</a></li>`).join("")}</ul>
@@ -504,7 +765,9 @@ function draw() {
   const screen = place();
   // The address names the question on screen, so that answering it does not move the page on.
   if (account) history.replaceState(null, "", `#${screen}`);
-  const isPage = PAGES.includes(screen);
+  const [name, detail] = screen.split(/-(.*)/);
+  const isPage = PAGES.includes(screen) || name === "day";
+  if (name !== "meal") edit = null;
   if (isPage) {
     // Anything that was not saved is forgotten.
     draft = newDraft();
@@ -514,11 +777,20 @@ function draw() {
   loadFonts();
   document.documentElement.lang = language === "zh" ? "zh-Hant-TW" : "en";
   document.documentElement.dataset.style = style;
-  document.body.dataset.screen = isPage || screen === "welcome" ? screen : "setup";
+  // A day looks like the "me" page: a plain list.
+  const kind = name === "day" ? "me" : screen;
+  document.body.dataset.screen = isPage || screen === "welcome" ? kind : "setup";
   $("header").innerHTML =
     `<a class="brand" href="#${account && hasPlan() ? "today" : ""}">snapeat</a>${isPage ? `<nav aria-label="${t("nav.label")}">${PAGES.map((name) => `<a id="nav-${name}" href="#${name}"${name === screen ? ' aria-current="page"' : ""}>${icon(name)}${t(`nav.${name}`)}</a>`).join("")}</nav>` : ""}<button type="button" class="text" id="language" lang="${language === "zh" ? "en" : "zh-Hant-TW"}">${language === "zh" ? "English" : "中文"}</button>`;
-  const pages = { welcome, today: todayPage, progress: progressPage, me: mePage };
-  $("app").innerHTML = pages[screen]?.() ?? setup(screen);
+  const pages = {
+    welcome,
+    today: todayPage,
+    progress: progressPage,
+    me: mePage,
+    day: dayPage,
+    meal: mealPage,
+  };
+  $("app").innerHTML = pages[name]?.(detail) ?? setup(screen);
 }
 // Redraw in place: keep the focus and skip the entrance animations.
 function refresh() {
@@ -531,6 +803,10 @@ function refresh() {
 /* Actions */
 function setValue(key, value) {
   problem = null;
+  if (key === "dayWeight") {
+    record.typed = value;
+    return;
+  }
   if (key in UNITS) {
     draft.custom[key] = value;
     return;
@@ -567,6 +843,11 @@ async function submit() {
     }
     if (!settingUp) toast(t("setup.saved"));
   }
+  if (screen === "meals") {
+    const choice = { usual_meals: draft.meals, ask_missed: draft.ask };
+    const error = await change(() => call("PATCH", "me", choice), t("setup.saved"));
+    if (error) return showProblem(t("setup.failed"));
+  }
   if (settingUp) return open(SETUP[SETUP.indexOf(screen) + 1] ?? "today");
   if (!QUESTIONS.includes(screen)) return open("me");
   // Changing one answer leads to the new plan. Without a profile, every question comes first.
@@ -584,9 +865,21 @@ const actions = {
   back() {
     const screen = place();
     problem = null;
-    if (settingUp || (!account.profile && !["look", "body", "connect"].includes(screen)))
+    if (settingUp || (!account.profile && !["look", "body", "meals", "connect"].includes(screen)))
       return open(SETUP[SETUP.indexOf(screen) - 1]);
     open(screen === "plan" ? cameFrom : "me");
+  },
+  leaveMeal: () => open(mealFrom),
+  removeMeal,
+  removeWeight() {
+    const { date, weight_kg } = record;
+    const restore = () =>
+      changeHere(() => call("PUT", `weights/${date}`, { weight_kg }), t("edit.restored"));
+    changeHere(() => call("DELETE", `weights/${date}`), t("edit.deleted"), restore);
+  },
+  retry() {
+    record = null;
+    refresh();
   },
   reset() {
     draft.custom = {};
@@ -622,6 +915,7 @@ document.addEventListener("click", (event) => {
   const button = event.target.closest("button");
   if (!button) return;
   const { add, key, pick: picked, value, day, nutrient, styleName } = button.dataset;
+  const { habit, ask, choose, mark } = button.dataset;
   if (actions[button.id]) actions[button.id](button);
   else if (styleName) {
     style = styleName;
@@ -629,13 +923,29 @@ document.addEventListener("click", (event) => {
     refresh();
   } else if (add) {
     const now = Number($(key).value);
-    const next = now ? Math.max(0, Math.round((now + Number(add)) * 10) / 10) : START[key];
+    const next = now
+      ? Math.max(0, Math.round((now + Number(add)) * 10) / 10)
+      : (START[key] ?? account.weight_kg);
     setValue(key, next ?? Math.max(0, Number(add)));
     refresh();
   } else if (picked) {
     if (picked === "months") setValue("goalDate", inMonths(Number(value)));
     else setValue(picked, picked === "sessions" ? Number(value) : value);
     refresh();
+  } else if (habit) {
+    const has = draft.meals.includes(habit);
+    draft.meals = MAIN_MEALS.filter((name) => (name === habit ? !has : draft.meals.includes(name)));
+    refresh();
+  } else if (ask) {
+    draft.ask = ask === "true";
+    refresh();
+  } else if (choose) {
+    problem = null;
+    edit.value[choose] = choose === "meal_type" ? value : value === "true";
+    refresh();
+  } else if (mark) {
+    const { date } = record;
+    changeHere(() => call("PUT", `days/${date}`, { complete: mark === "true" }), t("setup.saved"));
   } else if (day) {
     view.day = Number(day);
     refresh();
@@ -645,21 +955,28 @@ document.addEventListener("click", (event) => {
   }
 });
 document.addEventListener("input", ({ target }) => {
+  if (target.dataset.field) {
+    problem = null;
+    edit.value[target.dataset.field] = target.value;
+    $("problem").hidden = true;
+  }
   if (!target.dataset.key) return;
   setValue(target.dataset.key, Number(target.value));
-  $("problem").hidden = true;
+  if ($("problem")) $("problem").hidden = true;
   if ($("pace")) $("pace").textContent = pace();
   if ($("balance")) $("balance").textContent = balance();
 });
 document.addEventListener("change", ({ target }) => {
+  if (target.id === "day" && target.value) open(`day-${target.value}`);
   if (target.id !== "goalDate") return;
   setValue("goalDate", target.value);
   refresh();
 });
 document.addEventListener("submit", (event) => {
-  if (event.target.id !== "form") return;
+  const forms = { form: submit, mealForm: submitMeal, weightForm: submitWeight };
+  if (!forms[event.target.id]) return;
   event.preventDefault();
-  submit();
+  forms[event.target.id]();
 });
 document.addEventListener(
   "toggle",
@@ -668,7 +985,11 @@ document.addEventListener(
   },
   true,
 );
-addEventListener("hashchange", () => {
+addEventListener("hashchange", ({ oldURL }) => {
+  const from = new URL(oldURL).hash.slice(1);
+  if (from && place().startsWith("meal-") && !from.startsWith("meal-")) mealFrom = from;
+  // Meals may have been logged elsewhere since the day was last read.
+  if (place().startsWith("day-") && !from.startsWith("meal-")) record = null;
   document.body.classList.remove("still");
   problem = null;
   draw();

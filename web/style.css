@@ -131,39 +131,6 @@ small {
   flex: none;
 }
 
-/* Style picker, only in this preview */
-#picker {
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  gap: 4px;
-  padding: 6px 12px;
-  background: #ffffff;
-  border-bottom: 1px solid #e3e3e3;
-  color: #55585e;
-  font:
-    400 14px / 1.4 "Hanken Grotesk",
-    "Noto Sans TC",
-    sans-serif;
-}
-#picker span {
-  margin-right: 6px;
-}
-#picker button {
-  min-height: 44px;
-  padding: 0 14px;
-  border: 0;
-  border-radius: 22px;
-  background: none;
-  color: #55585e;
-  font: inherit;
-}
-#picker [aria-pressed="true"] {
-  background: #ececec;
-  color: #111111;
-  font-weight: 500;
-}
-
 /* Layout */
 .wrap,
 #header {
@@ -1033,7 +1000,8 @@ code {
 }
 
 /* Chinese titles break after punctuation, not inside a word */
-:lang(zh) h1 {
+:lang(zh) h1,
+:lang(zh) .lead {
   word-break: keep-all;
   overflow-wrap: anywhere;
 }
@@ -1083,4 +1051,33 @@ code {
     font-size: 13px;
     letter-spacing: -0.02em;
   }
+}
+
+/* Choosing a look: each tile wears its own colours */
+.looks .pick {
+  justify-content: flex-start;
+  gap: 20px;
+  min-height: 116px;
+  padding: 10px;
+  font-size: 19px;
+}
+.look {
+  display: grid;
+  place-items: center;
+  width: 128px;
+  height: 104px;
+  border-radius: calc(var(--radius) - 3px);
+}
+.look svg {
+  width: 84px;
+  height: 84px;
+}
+.look.porcelain {
+  background: #e4e6e6;
+}
+.look.citrus {
+  background: #ffd3c7;
+}
+.look.dusk {
+  background: #2b1426;
 }

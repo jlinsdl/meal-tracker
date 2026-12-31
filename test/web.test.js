@@ -90,3 +90,13 @@ describe("suggested targets", () => {
     expect(goalProblem(body, { weight: 61 }, 180, resting, targets)).toBeNull();
   });
 });
+
+describe("choosing a look", () => {
+  it("offers all three, during setup and later", () => {
+    expect(script).toMatch(/SETUP = \["look"/);
+    expect(script).toMatch(/\["look", t\("me\.look"\)/);
+    for (const words of Object.values(TEXT))
+      for (const style of ["porcelain", "citrus", "dusk"])
+        expect(words[`style.${style}`]).toBeTruthy();
+  });
+});

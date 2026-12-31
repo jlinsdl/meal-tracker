@@ -7,7 +7,7 @@ const DAY = 86_400_000;
 const UNITS = { kcal: "kcal", protein: "g", carb: "g", fat: "g" };
 const MACROS = ["protein", "carb", "fat"];
 const STYLES = ["porcelain", "citrus", "dusk"];
-const SETUP = ["body", "about", "activity", "workouts", "goal", "plan", "connect"];
+const SETUP = ["look", "body", "about", "activity", "workouts", "goal", "plan", "connect"];
 const PAGES = ["today", "progress", "me"];
 const ADDRESS = "https://meal-tracker.example/mcp";
 const MONTHS = [3, 6, 12];
@@ -72,20 +72,27 @@ const fresh = () => ({
   adjusting: false,
 });
 let state = fresh();
-let style = "porcelain";
 
-/* Language: the saved choice, else the browser's language */
-const LANGUAGE_KEY = "meal-tracker-language";
-function firstLanguage() {
+/* Language and style are remembered on this device */
+const SAVED = { language: "meal-tracker-language", style: "meal-tracker-style" };
+function remembered(name) {
   try {
-    const saved = localStorage.getItem(LANGUAGE_KEY);
-    if (saved in TEXT) return saved;
+    return localStorage.getItem(SAVED[name]);
   } catch {
-    // Storage can be blocked. The browser's language is used instead.
+    return null; // Storage can be blocked. The defaults are used instead.
   }
-  return navigator.language.toLowerCase().startsWith("zh") ? "zh" : "en";
 }
-let language = firstLanguage();
+function remember(name, value) {
+  try {
+    localStorage.setItem(SAVED[name], value);
+  } catch {
+    // Storage can be blocked. The choice then lasts until the page is closed.
+  }
+}
+let language = remembered("language");
+if (!(language in TEXT)) language = navigator.language.toLowerCase().startsWith("zh") ? "zh" : "en";
+let style = remembered("style");
+if (!STYLES.includes(style)) style = "porcelain";
 function t(key, ...values) {
   const text = TEXT[language][key];
   return typeof text === "function" ? text(...values) : text;
@@ -164,6 +171,8 @@ function path(now, share) {
 
 /* Setup: one question at a time. The same screens edit an answer later. */
 const questions = {
+  look: () =>
+    `<h1>${t("look.title")}</h1><p class="lead">${t("look.lead")}</p><div class="picks looks">${STYLES.map((name) => `<button type="button" class="pick" id="style-${name}" data-style-name="${name}" aria-pressed="${name === style}"><span class="look ${name}">${dish(name, 0.62)}</span><b>${t(`style.${name}`)}</b></button>`).join("")}</div>`,
   body: () =>
     `<h1>${t("body.title")}</h1>${stepper("height", t("body.height"), state.body.height, "cm", 1)}${stepper("weight", t("body.weight"), state.body.weight, "kg", 0.5)}`,
   about: () =>
@@ -348,6 +357,7 @@ function me() {
   const { body, goal } = state;
   const { age, targets } = plan();
   const rows = [
+    ["look", t("me.look"), t(`style.${style}`)],
     ["body", t("me.body"), `${body.height} cm・${body.weight} kg`],
     ["about", t("me.about"), `${t("me.age", age)}・${t(`about.${body.sex}`)}`],
     ["activity", t("me.activity"), t(`activity.${body.activity}`)],
@@ -371,8 +381,6 @@ function render() {
   document.documentElement.lang = language === "zh" ? "zh-Hant-TW" : "en";
   document.documentElement.dataset.style = style;
   document.body.dataset.screen = isPage || screen === "welcome" ? screen : "setup";
-  $("picker").innerHTML =
-    `<span>${t("style.pick")}</span>${STYLES.map((name) => `<button type="button" id="style-${name}" data-style-name="${name}" aria-pressed="${name === style}">${t(`style.${name}`)}</button>`).join("")}`;
   $("header").innerHTML =
     `<a class="brand" href="#${state.onboarded ? "today" : "welcome"}">Meal Tracker</a>${isPage ? `<nav aria-label="${t("nav.label")}">${PAGES.map((name) => `<a id="nav-${name}" href="#${name}"${name === screen ? ' aria-current="page"' : ""}>${icon(name)}${t(`nav.${name}`)}</a>`).join("")}</nav>` : ""}<button type="button" class="text" id="language" lang="${language === "zh" ? "en" : "zh-Hant-TW"}">${language === "zh" ? "English" : "中文"}</button>`;
   $("app").innerHTML = SETUP.includes(screen)
@@ -411,14 +419,10 @@ function submit() {
   } else open(SETUP[SETUP.indexOf(screen) + 1] ?? "today");
 }
 const actions = {
-  google: () => open("body"),
+  google: () => open(SETUP[0]),
   language() {
     language = language === "zh" ? "en" : "zh";
-    try {
-      localStorage.setItem(LANGUAGE_KEY, language);
-    } catch {
-      // Storage can be blocked. The choice then lasts until the page is closed.
-    }
+    remember("language", language);
     refresh();
   },
   back() {
@@ -455,6 +459,7 @@ document.addEventListener("click", (event) => {
   if (actions[button.id]) actions[button.id](button);
   else if (styleName) {
     style = styleName;
+    remember("style", style);
     refresh();
   } else if (add) {
     setValue(key, Math.max(0, Math.round((Number($(key).value) + Number(add)) * 10) / 10));

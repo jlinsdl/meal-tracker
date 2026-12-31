@@ -7,7 +7,8 @@ const otherYear = (date) => date.getFullYear() !== new Date().getFullYear();
 const zh = {
   locale: "zh-TW",
   weekday: "narrow",
-  "style.pick": "挑一個風格",
+  "look.title": "挑一個喜歡的樣子",
+  "look.lead": "圖案會隨著你今天吃的慢慢填滿，之後隨時能換。",
   "style.porcelain": "白瓷",
   "style.citrus": "鮮果",
   "style.dusk": "暮色",
@@ -128,6 +129,7 @@ const zh = {
   "weight.last": "本週",
 
   "me.title": "我的",
+  "me.look": "風格",
   "me.body": "身體",
   "me.about": "基本資料",
   "me.age": (age) => `${age} 歲`,
@@ -159,7 +161,8 @@ const zh = {
 const en = {
   locale: "en-US",
   weekday: "narrow",
-  "style.pick": "Pick a style",
+  "look.title": "Pick a look you like",
+  "look.lead": "The picture fills up as you eat through the day. You can change it any time.",
   "style.porcelain": "Porcelain",
   "style.citrus": "Citrus",
   "style.dusk": "Dusk",
@@ -294,6 +297,7 @@ const en = {
   "weight.last": "This week",
 
   "me.title": "Me",
+  "me.look": "Look",
   "me.body": "Body",
   "me.about": "About me",
   "me.age": (age) => `${age} years old`,

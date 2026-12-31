@@ -2,7 +2,7 @@ import { SELF } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import { Account } from "../src/account";
-import { planInput } from "../src/schema";
+import { AGENTS, planInput } from "../src/schema";
 import { Store } from "../src/store";
 import { OTHER, OTHER_KEY, OWNER, READ_KEY, WRITE_KEY } from "./keys";
 
@@ -59,6 +59,7 @@ describe("plan", () => {
     expect(await fresh.read()).toEqual({
       language: "zh",
       look: "orbit",
+      agent: "claude",
       usual_meals: null,
       ask_missed: true,
       profile: null,
@@ -208,6 +209,14 @@ describe("over HTTP", () => {
       look: "orbit",
     });
     expect((await send(WRITE_KEY, "PATCH", "me", { look: "neon" })).status).toBe(400);
+  });
+
+  it("remembers which agent each person uses", async () => {
+    expect((await send(READ_KEY, "GET", "me")).body).toMatchObject({ agent: "claude" });
+    for (const agent of AGENTS)
+      expect((await send(WRITE_KEY, "PATCH", "me", { agent })).body).toMatchObject({ agent });
+    expect((await send(OTHER_KEY, "GET", "me")).body).toMatchObject({ agent: "claude" });
+    expect((await send(WRITE_KEY, "PATCH", "me", { agent: "hal" })).status).toBe(400);
   });
 
   it("does not let a read-only key change anything", async () => {

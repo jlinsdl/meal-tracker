@@ -15,7 +15,7 @@ npm run check   # 合併前的全部檢查
 
 ## 登入
 
-使用 Google 登入，只取帳號識別碼，不取姓名和 Email。Claude 等 app 只要貼上 `/mcp` 網址，就會帶使用者來登入。
+使用 Google 登入，只取帳號識別碼，不取姓名和 Email。能新增自訂連接器的 app 貼上 `/mcp` 網址，就會帶使用者來登入。目前只實測過 Claude。
 
 1. 在 Google Cloud 建立「網頁應用程式」用戶端，重新導向 URI 填 `https://服務網址/auth/google`。
 2. 在自己的終端機執行 `npx wrangler secret put GOOGLE_CLIENT_ID` 和 `npx wrangler secret put GOOGLE_CLIENT_SECRET`。

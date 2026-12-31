@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { AGENTS } from "../src/schema";
 import app from "../web/app.js?raw";
 import { dish } from "../web/art.js";
 import insights from "../web/insights.js?raw";
@@ -107,9 +108,42 @@ describe("suggested targets", () => {
 describe("choosing a look", () => {
   it("offers every one, during setup and later", () => {
     expect(script).toMatch(/SETUP = \["look"/);
-    expect(script).toMatch(/\["look", t\("me\.look"\)/);
+    expect(script).toMatch(/\["look", "look", t\("me\.look"\)/);
     for (const words of Object.values(TEXT))
       for (const style of ["orbit", "painted", "citrus", "dusk"])
         expect(words[`style.${style}`]).toBeTruthy();
+  });
+});
+
+describe("choosing an agent", () => {
+  it("has a name and steps for each one the service knows", () => {
+    for (const agent of AGENTS) {
+      expect(app).toMatch(new RegExp(`^  ${agent}: \\{`, "m"));
+      for (const words of Object.values(TEXT))
+        for (const part of ["Text", "Steps"]) expect(words[`agent.${agent}${part}`]).toBeTruthy();
+    }
+  });
+
+  it("says which ones have not been tried yet", () => {
+    for (const agent of AGENTS) {
+      const tested = agent === "claude";
+      expect(TEXT.zh[`agent.${agent}Text`].includes("還在測試")).toBe(!tested);
+      expect(TEXT.en[`agent.${agent}Text`].includes("Still being tested")).toBe(!tested);
+    }
+  });
+
+  it("names no agent where people may use another", () => {
+    for (const words of Object.values(TEXT))
+      for (const [key, text] of Object.entries(words))
+        if (!key.startsWith("agent."))
+          expect(String(text), key).not.toMatch(/Claude|Grok|Muse|GPT/);
+  });
+});
+
+describe("settings", () => {
+  it("shows a short list first and keeps every answer behind it", () => {
+    const groups = app.match(/const GROUPS = \{(.*?)\};/s)?.[1] ?? "";
+    for (const screen of ["body", "about", "activity", "workouts", "goal", "plan", "meals"])
+      expect(groups).toContain(`"${screen}"`);
   });
 });

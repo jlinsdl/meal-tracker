@@ -90,8 +90,12 @@ export const dayMark = z.strictObject({
     ),
 });
 
+/** The agents the page has steps for. Any other that can add an address works as "other". */
+export const AGENTS = ["claude", "grok", "grokbot", "muse", "chatgpt", "other"] as const;
+
 export const preferences = z.strictObject({
   language: z.enum(["zh", "en"]).optional(),
+  agent: z.enum(AGENTS).optional(),
   look: z.enum(["orbit", "painted", "citrus", "dusk"]).optional(),
   /** Empty when the person has no usual meals. Then no day is taken to be incomplete. */
   usual_meals: z

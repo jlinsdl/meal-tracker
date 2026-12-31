@@ -53,9 +53,10 @@ export class Account {
       this.first<{
         language: string;
         look: string;
+        agent: string;
         usual_meals: string | null;
         ask_missed: number;
-      }>("SELECT language, look, usual_meals, ask_missed FROM users WHERE id = ?"),
+      }>("SELECT language, look, agent, usual_meals, ask_missed FROM users WHERE id = ?"),
       this.first<Profile>(
         "SELECT height_cm, birth_year, sex, activity, sessions FROM profiles WHERE user_id = ?",
       ),
@@ -81,15 +82,17 @@ export class Account {
   }
 
   async setPreferences(input: z.output<typeof preferences>) {
-    const { language, look, usual_meals, ask_missed } = input;
+    const { language, look, agent, usual_meals, ask_missed } = input;
     await this.db
       .prepare(
         `UPDATE users SET language = coalesce(?, language), look = coalesce(?, look),
+           agent = coalesce(?, agent),
            usual_meals = coalesce(?, usual_meals), ask_missed = coalesce(?, ask_missed) WHERE id = ?`,
       )
       .bind(
         language ?? null,
         look ?? null,
+        agent ?? null,
         usual_meals ? JSON.stringify(usual_meals) : null,
         ask_missed === undefined ? null : Number(ask_missed),
         this.userId,

@@ -28,7 +28,7 @@ export class Actions {
     private readonly caller: Caller,
     private readonly now: () => Date = () => new Date(),
   ) {
-    this.store = new Store(db, now);
+    this.store = new Store(db, caller.userId, now);
   }
 
   async logMeal(input: z.output<typeof newMeal>) {
@@ -151,7 +151,7 @@ export class Actions {
 }
 
 function present(meal: Meal, timezone: string) {
-  const { request_id, eaten_at, local_date, deleted_at, source, ...shown } = meal;
+  const { user_id, request_id, eaten_at, local_date, deleted_at, source, ...shown } = meal;
   return {
     ...shown,
     date: local_date,

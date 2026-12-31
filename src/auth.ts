@@ -1,6 +1,6 @@
 const encoder = new TextEncoder();
 
-export type Caller = { name: string; scope: "read" | "write" };
+export type Caller = { userId: string; name: string; scope: "read" | "write" };
 
 export async function sha256Hex(value: string): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", encoder.encode(value));
@@ -12,7 +12,10 @@ export async function authenticate(request: Request, db: D1Database): Promise<Ca
   const key = request.headers.get("Authorization")?.match(/^Bearer (\S+)$/i)?.[1];
   if (!key) return null;
   return db
-    .prepare("SELECT name, scope FROM api_keys WHERE key_hash = ? AND disabled_at IS NULL")
+    .prepare(
+      `SELECT k.user_id AS userId, k.name, k.scope FROM api_keys k JOIN users u ON u.id = k.user_id
+       WHERE k.key_hash = ? AND k.disabled_at IS NULL AND u.disabled_at IS NULL`,
+    )
     .bind(await sha256Hex(key))
     .first<Caller>();
 }

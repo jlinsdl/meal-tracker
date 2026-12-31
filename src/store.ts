@@ -18,6 +18,7 @@ export type MealChanges = Partial<Omit<NewMeal, "request_id">> & { deleted?: boo
 
 type MealRow = Nutrients & {
   id: string;
+  user_id: string;
   request_id: string;
   eaten_at: string;
   local_date: string;
@@ -47,14 +48,19 @@ export type Meal = Omit<MealRow, "items"> & { items: string[] };
 
 const toMeal = (row: MealRow): Meal => ({ ...row, items: JSON.parse(row.items) });
 
+/** One person's records. Every query is limited to `userId`. */
 export class Store {
   constructor(
     private readonly db: D1Database,
+    private readonly userId: string,
     private readonly now: () => Date = () => new Date(),
   ) {}
 
   async settings(): Promise<SettingsRow> {
-    const row = await this.db.prepare("SELECT * FROM settings WHERE id = 1").first<SettingsRow>();
+    const row = await this.db
+      .prepare("SELECT * FROM settings WHERE user_id = ?")
+      .bind(this.userId)
+      .first<SettingsRow>();
     if (!row) throw new Error("settings_missing");
     return row;
   }
@@ -68,13 +74,14 @@ export class Store {
     const now = this.now().toISOString();
     const result = await this.db
       .prepare(
-        `INSERT INTO meals (id, request_id, eaten_at, local_date, meal_type, name, items, kcal,
+        `INSERT INTO meals (id, user_id, request_id, eaten_at, local_date, meal_type, name, items, kcal,
            protein_g, fat_g, carb_g, confidence, note, source, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-         ON CONFLICT (request_id) DO NOTHING`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT (user_id, request_id) DO NOTHING`,
       )
       .bind(
         crypto.randomUUID(),
+        this.userId,
         meal.request_id,
         meal.eaten_at.toISOString(),
         await this.dateOf(meal.eaten_at),
@@ -93,8 +100,8 @@ export class Store {
       )
       .run();
     const row = await this.db
-      .prepare("SELECT * FROM meals WHERE request_id = ?")
-      .bind(meal.request_id)
+      .prepare("SELECT * FROM meals WHERE user_id = ? AND request_id = ?")
+      .bind(this.userId, meal.request_id)
       .first<MealRow>();
     if (!row) throw new Error("meal_not_saved");
     return { meal: toMeal(row), created: result.meta.changes > 0 };
@@ -103,8 +110,8 @@ export class Store {
   /** Returns null when the meal does not exist. */
   async updateMeal(id: string, changes: MealChanges): Promise<Meal | null> {
     const current = await this.db
-      .prepare("SELECT * FROM meals WHERE id = ?")
-      .bind(id)
+      .prepare("SELECT * FROM meals WHERE user_id = ? AND id = ?")
+      .bind(this.userId, id)
       .first<MealRow>();
     if (!current) return null;
 
@@ -123,7 +130,7 @@ export class Store {
         `UPDATE meals SET eaten_at = ?, local_date = ?, meal_type = ?, name = ?, items = ?,
            kcal = ?, protein_g = ?, fat_g = ?, carb_g = ?, confidence = ?, note = ?,
            deleted_at = ?, updated_at = ?
-         WHERE id = ?`,
+         WHERE user_id = ? AND id = ?`,
       )
       .bind(
         next.eaten_at,
@@ -139,6 +146,7 @@ export class Store {
         next.note,
         next.deleted_at,
         now,
+        this.userId,
         id,
       )
       .run();
@@ -153,10 +161,11 @@ export class Store {
   async listMeals(from: string, to: string): Promise<Meal[]> {
     const { results } = await this.db
       .prepare(
-        `SELECT * FROM meals WHERE local_date BETWEEN ? AND ? AND deleted_at IS NULL
+        `SELECT * FROM meals
+         WHERE user_id = ? AND local_date BETWEEN ? AND ? AND deleted_at IS NULL
          ORDER BY eaten_at, created_at`,
       )
-      .bind(from, to)
+      .bind(this.userId, from, to)
       .all<MealRow>();
     return results.map(toMeal);
   }
@@ -165,11 +174,12 @@ export class Store {
   async logWeight(date: string, weightKg: number, source: string): Promise<void> {
     await this.db
       .prepare(
-        `INSERT INTO weights (local_date, weight_kg, source, updated_at) VALUES (?, ?, ?, ?)
-         ON CONFLICT (local_date) DO UPDATE SET weight_kg = excluded.weight_kg,
+        `INSERT INTO weights (user_id, local_date, weight_kg, source, updated_at)
+         VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT (user_id, local_date) DO UPDATE SET weight_kg = excluded.weight_kg,
            source = excluded.source, updated_at = excluded.updated_at`,
       )
-      .bind(date, weightKg, source, this.now().toISOString())
+      .bind(this.userId, date, weightKg, source, this.now().toISOString())
       .run();
   }
 
@@ -214,8 +224,8 @@ export class Store {
 
   private async weights(from: string, to: string): Promise<number[]> {
     const { results } = await this.db
-      .prepare("SELECT weight_kg FROM weights WHERE local_date BETWEEN ? AND ?")
-      .bind(from, to)
+      .prepare("SELECT weight_kg FROM weights WHERE user_id = ? AND local_date BETWEEN ? AND ?")
+      .bind(this.userId, from, to)
       .all<{ weight_kg: number }>();
     return results.map((row) => row.weight_kg);
   }

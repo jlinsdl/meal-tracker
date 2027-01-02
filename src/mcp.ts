@@ -174,8 +174,21 @@ function createServer(actions: Actions, caller: Caller): McpServer {
   return server;
 }
 
-export function handleMcp(request: Request, actions: Actions, caller: Caller): Promise<Response> {
-  return createMcpHandler(() => createServer(actions, caller), {
+export async function handleMcp(request: Request, actions: Actions, caller: Caller) {
+  const handler = createMcpHandler(() => createServer(actions, caller), {
     maxRequestBodySize: MAX_BODY_BYTES,
-  }).fetch(request);
+  });
+  const takesEvents = request.headers.get("Accept")?.includes("text/event-stream");
+  if (request.method !== "POST" || takesEvents) return handler.fetch(request);
+
+  // The library refuses programs that do not say they take events, such as one an agent wrote for
+  // itself. They get the same answer as plain JSON.
+  const headers = new Headers(request.headers);
+  headers.set("Accept", "application/json, text/event-stream");
+  const response = await handler.fetch(new Request(request, { headers }));
+  if (!response.headers.get("Content-Type")?.startsWith("text/event-stream")) return response;
+  const messages = [...(await response.text()).matchAll(/^data: ?(\{.*)$/gm)];
+  const plain = new Headers(response.headers);
+  plain.set("Content-Type", "application/json");
+  return new Response(messages.at(-1)?.[1] ?? null, { status: response.status, headers: plain });
 }

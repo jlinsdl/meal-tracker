@@ -1,6 +1,7 @@
 import { Actions } from "./actions";
 import { handleApi, isApiPath } from "./api";
 import { authenticate } from "./auth";
+import { CODE_NAME, CODES_PATH, handleCodes } from "./codes";
 import { connectionFor } from "./connect";
 import { handleInvites, isInvitePath } from "./invites";
 import { handleMcp } from "./mcp";
@@ -53,11 +54,14 @@ async function api(request: Request, env: Env): Promise<Response> {
   if (!usesKey && request.method !== "GET" && !isSameOrigin(request)) {
     return Response.json({ error: "wrong_origin" }, { status: 403 });
   }
-  if (isInvitePath(request)) {
-    // Only for the person at the page: an agent that holds their key cannot let anyone in.
-    return usesKey
-      ? Response.json({ error: "not_for_keys" }, { status: 403 })
-      : handleInvites(request, env, caller.userId);
+  // Only for the person at the page: an agent that holds their key cannot let anyone in, and a
+  // code is for logging meals at /mcp only.
+  const makesCodes = new URL(request.url).pathname === CODES_PATH;
+  const pageOnly = makesCodes || isInvitePath(request);
+  if (usesKey && (pageOnly || caller.name === CODE_NAME)) {
+    return Response.json({ error: "not_for_keys" }, { status: 403 });
   }
+  if (makesCodes) return handleCodes(request, env.DB, caller.userId);
+  if (pageOnly) return handleInvites(request, env, caller.userId);
   return handleApi(request, new Actions(env.DB, caller));
 }

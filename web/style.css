@@ -881,6 +881,32 @@ code {
   min-height: 44px;
 }
 
+.steps li:has(blockquote) {
+  grid-template-columns: minmax(0, 1fr);
+}
+/* The message for the agent: long, so it scrolls in its own box */
+blockquote {
+  max-height: 180px;
+  margin: 0;
+  padding: 14px 16px;
+  overflow: auto;
+  border-radius: 12px;
+  background: var(--hero);
+  color: var(--soft);
+  font-size: 15px;
+  line-height: 1.6;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.stuck dt {
+  margin-top: 16px;
+  font-weight: var(--bold);
+}
+.stuck dd {
+  margin: 4px 0 0;
+  color: var(--soft);
+}
+
 /* The way to the goal */
 .path {
   display: grid;

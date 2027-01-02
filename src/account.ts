@@ -8,6 +8,7 @@ import {
   paceIsFast,
   suggest,
 } from "../web/plan.js";
+import { CODE_NAME } from "./codes";
 import { localDate } from "./day";
 import type { MainMeal, Nutrients } from "./rules";
 import type { planInput, preferences } from "./schema";
@@ -57,7 +58,13 @@ export class Account {
         agent: string;
         usual_meals: string | null;
         ask_missed: number;
-      }>("SELECT role, language, look, agent, usual_meals, ask_missed FROM users WHERE id = ?"),
+        code_since: string | null;
+      }>(
+        `SELECT role, language, look, agent, usual_meals, ask_missed,
+           (SELECT created_at FROM api_keys WHERE user_id = users.id AND name = '${CODE_NAME}'
+              AND disabled_at IS NULL) AS code_since
+         FROM users WHERE id = ?`,
+      ),
       this.first<Profile>(
         "SELECT height_cm, birth_year, sex, activity, sessions FROM profiles WHERE user_id = ?",
       ),

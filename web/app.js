@@ -100,6 +100,8 @@ let analysing = null;
 /* The invite links that still work, and the one just made: only its maker ever sees it, once */
 let invites = null;
 let newInvite = null;
+/* The code just made for an agent that cannot sign in by itself. Shown once too. */
+let newCode = null;
 
 const savedTargets = () => byName(account.targets);
 const hasPlan = () => Boolean(account.goal && account.targets);
@@ -430,12 +432,33 @@ const questions = {
         (key) =>
           `<button type="button" class="pick" id="agent-${key}" data-agent="${key}" aria-pressed="${key === chosen}">${AGENTS[key].name ?? t("agent.other")}</button>`,
       )
-      .join("")}</div><p class="hint">${t(`agent.${chosen}Text`)}</p><ol class="steps">
+      .join("")}</div><p class="hint">${t(`agent.${chosen}Text`)}</p>${
+      chosen === "muse"
+        ? codeSteps(add)
+        : `<ol class="steps">
     <li><p>${t("connect.one")}</p><code id="address">${ADDRESS}</code><button type="button" id="copy">${t("connect.copy")}</button></li>
     <li><p>${t(`agent.${chosen}Steps`)}</p>${add ? `<a class="button" href="${add}" target="_blank" rel="noopener">${t("connect.open", name)}</a>` : ""}</li>
-    <li><p>${t("connect.three")}</p></li></ol>`;
+    <li><p>${t("connect.three")}</p></li></ol>`
+    }`;
   },
 };
+/** Muse builds the connection itself from a message, and then asks for the person's code. */
+function codeSteps(link) {
+  const since = account.code_since;
+  const day = since && dayText(new Date(since), { month: "long", day: "numeric" });
+  const code = newCode
+    ? `<code>${newCode}</code><button type="button" id="copyCode">${t("code.copy")}</button>`
+    : `${since ? `<p class="fine">${t("code.since", day)}</p>` : ""}<div class="row"><button type="button" id="makeCode">${t(since ? "code.again" : "code.make")}</button>${since ? `<button type="button" class="text" id="endCode">${t("code.end")}</button>` : ""}</div>`;
+  const stuck = [1, 2, 3, 4].map(
+    (n) => `<dt>${t(`agent.museStuck${n}`)}</dt><dd>${t(`agent.museFix${n}`)}</dd>`,
+  );
+  return `<ol class="steps">
+    <li><p>${t("agent.museSteps")}</p><blockquote>${t("agent.museMessage", ADDRESS)}</blockquote><div class="row"><button type="button" id="copyMessage">${t("code.copyMessage")}</button><a class="button" href="${link}" target="_blank" rel="noopener">${t("connect.open", "Muse")}</a></div></li>
+    <li><p>${t("code.text")}</p>${code}</li>
+    <li><p>${t("agent.museCode")}</p></li>
+    <li><p>${t("agent.museTry")}</p></li></ol>
+    <details class="stuck"><summary>${t("code.stuck")}</summary><dl>${stuck.join("")}</dl></details>`;
+}
 function pace() {
   const { perWeek, days } = plan();
   if (!draft.goal.weight || !(days > 0)) return "";
@@ -883,6 +906,7 @@ function draw() {
   const [page, detail] = screen.split(/-(.*)/);
   const isPage = PAGES.includes(page) || page === "day" || page === "friends";
   if (page !== "meal") edit = null;
+  if (page !== "connect") newCode = null;
   if (page !== "friends") {
     invites = null;
     newInvite = null;
@@ -983,6 +1007,21 @@ async function copyText(text) {
     toast(t("connect.copyFailed"));
   }
 }
+async function setCode(method, done) {
+  if (saving) return;
+  saving = true;
+  try {
+    const { code = null, code_since } = await call(method, "codes");
+    newCode = code;
+    account.code_since = code_since;
+    if (done) toast(done);
+  } catch {
+    toast(t("setup.failed"));
+  } finally {
+    saving = false;
+  }
+  refresh();
+}
 async function cancelInvite(id) {
   try {
     await call("DELETE", `invites/${id}`);
@@ -1031,6 +1070,10 @@ const actions = {
     refresh();
   },
   copy: () => copyText(ADDRESS),
+  copyMessage: () => copyText(t("agent.museMessage", ADDRESS)),
+  copyCode: () => copyText(newCode),
+  makeCode: () => setCode("POST"),
+  endCode: () => setCode("DELETE", t("code.ended")),
   copyInvite: () => copyText(newInvite.link),
   async shareInvite() {
     try {

@@ -73,6 +73,31 @@ describe("access", () => {
     expect(response.status).toBe(403);
   });
 
+  it.each([["application/json"], [null]])(
+    "answers in plain JSON when a program accepts only %o",
+    async (accept) => {
+      const send = (method: string, params: object = {}) =>
+        SELF.fetch("https://example.com/mcp", {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${WRITE_KEY}`,
+            "Content-Type": "application/json",
+            ...(accept && { Accept: accept }),
+          },
+          body: JSON.stringify({ jsonrpc: "2.0", id: 7, method, params }),
+        });
+      const logged = await send("tools/call", { name: "log_meal", arguments: lunch });
+      expect([logged.status, logged.headers.get("Content-Type")]).toEqual([
+        200,
+        "application/json",
+      ]);
+      const { id, result } = await logged.json<RpcReply & { id: number }>();
+      expect(id).toBe(7);
+      expect(result?.content?.[0]?.text).toContain("雞腿便當");
+      expect(await (await send("no/such")).json()).toHaveProperty("error");
+    },
+  );
+
   it("offers writing tools only to a key that may write", async () => {
     const reading = ["get_status", "get_week", "list_meals"];
     const writing = ["delete_meal", "log_meal", "log_weight", "mark_day", "update_meal"];

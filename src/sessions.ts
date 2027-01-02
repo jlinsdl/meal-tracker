@@ -1,7 +1,9 @@
 import { type Caller, randomCode, sha256Hex } from "./auth";
 
 const COOKIE = "__Host-session";
-const DAYS = 90;
+/** The longest a browser keeps a cookie. Every visit starts it again. */
+const DAYS = 400;
+const DAY = 86_400_000;
 
 export function readCookie(request: Request, name: string): string | null {
   for (const part of request.headers.get("Cookie")?.split("; ") ?? []) {
@@ -38,7 +40,7 @@ export class Sessions {
           await sha256Hex(token),
           userId,
           now.toISOString(),
-          new Date(now.getTime() + DAYS * 86_400_000).toISOString(),
+          new Date(now.getTime() + DAYS * DAY).toISOString(),
         ),
     ]);
     return writeCookie(COOKIE, token, DAYS * 86_400);
@@ -55,6 +57,24 @@ export class Sessions {
       )
       .bind(await sha256Hex(token), this.now().toISOString())
       .first<Caller>();
+  }
+
+  /**
+   * Starts the time again for a browser in use, at most once a day, so that only signing out or a
+   * very long absence ends it. Returns the cookie to send, or null when nothing has to change.
+   */
+  async renew(request: Request): Promise<string | null> {
+    const token = readCookie(request, COOKIE);
+    if (!token) return null;
+    const now = this.now();
+    const after = (days: number) => new Date(now.getTime() + days * DAY).toISOString();
+    const { meta } = await this.db
+      .prepare(
+        "UPDATE sessions SET expires_at = ? WHERE token_hash = ? AND expires_at > ? AND expires_at < ?",
+      )
+      .bind(after(DAYS), await sha256Hex(token), now.toISOString(), after(DAYS - 1))
+      .run();
+    return meta.changes > 0 ? writeCookie(COOKIE, token, DAYS * 86_400) : null;
   }
 
   /** Returns the cookie that signs this browser out. */

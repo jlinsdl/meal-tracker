@@ -32,11 +32,17 @@ export async function handleSignIn(request: Request, env: Env): Promise<Response
   switch (`${request.method} ${url.pathname}`) {
     case "GET /": {
       const caller = await sessions.find(request);
-      return appPage(request, env, language, caller && new Actions(env.DB, caller));
+      const [page, renewed] = await Promise.all([
+        appPage(request, env, language, caller && new Actions(env.DB, caller)),
+        caller && sessions.renew(request),
+      ]);
+      if (renewed) page.headers.append("Set-Cookie", renewed);
+      return page;
     }
     case "GET /login":
-      return startWebSignIn(env, url.origin, "");
     case "GET /join":
+      // Someone who is already in does not have to sign in again. An invite stays unused.
+      if (await sessions.find(request)) return redirect("/");
       return startWebSignIn(env, url.origin, url.searchParams.get("code") ?? "");
     case "POST /logout":
       if (!isSameOrigin(request)) return failedPage(language);

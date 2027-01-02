@@ -2,6 +2,7 @@ import { Actions } from "./actions";
 import { handleApi, isApiPath } from "./api";
 import { authenticate } from "./auth";
 import { connectionFor } from "./connect";
+import { handleInvites, isInvitePath } from "./invites";
 import { handleMcp } from "./mcp";
 import { isSameOrigin, Sessions } from "./sessions";
 import { handleSignIn } from "./sign-in";
@@ -51,6 +52,12 @@ async function api(request: Request, env: Env): Promise<Response> {
   // Another site can make a browser send the cookie, but cannot fake where the request came from.
   if (!usesKey && request.method !== "GET" && !isSameOrigin(request)) {
     return Response.json({ error: "wrong_origin" }, { status: 403 });
+  }
+  if (isInvitePath(request)) {
+    // Only for the person at the page: an agent that holds their key cannot let anyone in.
+    return usesKey
+      ? Response.json({ error: "not_for_keys" }, { status: 403 })
+      : handleInvites(request, env, caller.userId);
   }
   return handleApi(request, new Actions(env.DB, caller));
 }

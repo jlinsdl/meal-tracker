@@ -1,6 +1,8 @@
 import { randomCode, sha256Hex } from "./auth";
 
 const INVITE_DAYS = 7;
+/** Links nobody has used yet. Enough for a group of friends, and few enough to keep an eye on. */
+const MOST_WAITING = 20;
 const VALID = "revoked_at IS NULL AND used_at IS NULL AND expires_at > ?";
 
 /** Who may use the service. Everyone except the owner comes in through an invite. */
@@ -10,7 +12,7 @@ export class People {
     private readonly now: () => Date = () => new Date(),
   ) {}
 
-  /** Returns the code once; only its hash is kept. Null means this person may not invite. */
+  /** Returns the code once; only its hash is kept. Null: they may not invite, or too many wait. */
   async invite(ownerId: string): Promise<{ id: string; code: string; expires_at: string } | null> {
     const id = crypto.randomUUID();
     const code = randomCode();
@@ -20,11 +22,49 @@ export class People {
       .prepare(
         `INSERT INTO invites (id, code_hash, created_by, created_at, expires_at)
          SELECT ?, ?, id, ?, ? FROM users
-         WHERE id = ? AND role = 'owner' AND disabled_at IS NULL`,
+         WHERE id = ? AND role = 'owner' AND disabled_at IS NULL
+           AND (SELECT COUNT(*) FROM invites WHERE created_by = users.id AND ${VALID}) < ?`,
       )
-      .bind(id, await sha256Hex(code), now.toISOString(), expires_at, ownerId)
+      .bind(
+        id,
+        await sha256Hex(code),
+        now.toISOString(),
+        expires_at,
+        ownerId,
+        now.toISOString(),
+        MOST_WAITING,
+      )
       .run();
     return meta.changes > 0 ? { id, code, expires_at } : null;
+  }
+
+  /** The links that can still be used, and how many friends have come in. Never who they are. */
+  async invites(ownerId: string) {
+    const [waiting, joined] = await Promise.all([
+      this.db
+        .prepare(
+          `SELECT id, created_at, expires_at FROM invites
+           WHERE created_by = ? AND for_user IS NULL AND ${VALID} ORDER BY created_at DESC`,
+        )
+        .bind(ownerId, this.now().toISOString())
+        .all<{ id: string; created_at: string; expires_at: string }>(),
+      this.db
+        .prepare(
+          "SELECT COUNT(*) AS n FROM invites WHERE created_by = ? AND for_user IS NULL AND used_by IS NOT NULL",
+        )
+        .bind(ownerId)
+        .first<number>("n"),
+    ]);
+    return { waiting: waiting.results, joined: joined ?? 0 };
+  }
+
+  /** True when a link with this code would still let someone in. */
+  async isOpen(code: string): Promise<boolean> {
+    const found = await this.db
+      .prepare(`SELECT 1 FROM invites WHERE code_hash = ? AND ${VALID}`)
+      .bind(await sha256Hex(code), this.now().toISOString())
+      .first();
+    return found !== null;
   }
 
   /** True when an unused invite was withdrawn. */

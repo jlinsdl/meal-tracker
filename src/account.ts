@@ -51,12 +51,13 @@ export class Account {
   async read() {
     const [user, profile, goal, targets, weighed] = await Promise.all([
       this.first<{
+        role: "owner" | "member";
         language: string;
         look: string;
         agent: string;
         usual_meals: string | null;
         ask_missed: number;
-      }>("SELECT language, look, agent, usual_meals, ask_missed FROM users WHERE id = ?"),
+      }>("SELECT role, language, look, agent, usual_meals, ask_missed FROM users WHERE id = ?"),
       this.first<Profile>(
         "SELECT height_cm, birth_year, sex, activity, sessions FROM profiles WHERE user_id = ?",
       ),

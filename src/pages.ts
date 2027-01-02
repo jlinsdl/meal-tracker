@@ -13,7 +13,15 @@ const WORDS = {
     continueWithGoogle: "同意，用 Google 登入",
     cancel: "取消",
     notInvitedTitle: "目前只開放受邀的朋友",
-    notInvitedText: "請打開朋友給你的邀請連結。如果已經加入，請換成當時用的 Google 帳號。",
+    notInvitedText:
+      "每個邀請連結只能用一次，7 天內有效，過期可以請朋友再傳一個。如果你已經加入，請用當時的 Google 帳號登入。",
+    invitedTitle: "朋友邀請你使用 snapeat",
+    invitedText: "把吃的東西拍給你的 AI，就會記下來，告訴你今天還缺什麼。",
+    invitedPrivacy:
+      "你填的身體資料和餐點由邀請你的朋友負責管理，其他使用者看不到。照片、姓名和 Email 都不會保存。",
+    invitedAge: "限年滿 18 歲使用。想刪除資料，告訴邀請你的朋友就可以。",
+    invitedBrowser: "如果 Google 不讓你登入，請改用 Safari 或 Chrome 打開這個連結。",
+    signIn: "使用 Google 登入",
     failedTitle: "登入沒有完成",
     failedText:
       "頁面可能放太久了，再試一次就好。如果是從別的 app 過來的，請回到那個 app 重新連接。",
@@ -29,7 +37,16 @@ const WORDS = {
     cancel: "Cancel",
     notInvitedTitle: "For invited friends only",
     notInvitedText:
-      "Open the invitation link your friend gave you. If you already joined, use the same Google account as before.",
+      "Each invitation link works once, within 7 days. If yours has ended, ask your friend for another. If you already joined, sign in with the same Google account as before.",
+    invitedTitle: "A friend invited you to snapeat",
+    invitedText:
+      "Show your AI what you eat. It keeps a log and tells you what today is still missing.",
+    invitedPrivacy:
+      "The friend who invited you looks after your answers and meals. Other people who use snapeat cannot see them. Photos, names and email addresses are never kept.",
+    invitedAge:
+      "For people aged 18 and over. To delete your data, tell the friend who invited you.",
+    invitedBrowser: "If Google does not let you sign in, open this link in Safari or Chrome.",
+    signIn: "Continue with Google",
     failedTitle: "Sign-in did not finish",
     failedText:
       "The page may have been open too long. Please try again. If you came from another app, connect again from there.",
@@ -37,7 +54,7 @@ const WORDS = {
   },
 };
 
-const STYLE = `*{box-sizing:border-box}body{margin:0;min-height:100dvh;display:grid;place-items:center;padding:24px;background:#eef0f0;color:#171e32;font:17px/1.6 "Hanken Grotesk","Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif}main{width:min(100%,440px);background:#fff;border-radius:28px;padding:32px 28px;overflow-wrap:anywhere}.brand{font-weight:600;margin:0 0 28px}h1{font-size:28px;line-height:1.3;font-weight:600;margin:0 0 12px;word-break:keep-all}p{margin:0 0 12px}.fine{font-size:15px;color:#5a6172}.warn{background:#fff1d6;border-radius:14px;padding:12px 16px}form{margin:0}button,a.button{display:flex;width:100%;min-height:52px;align-items:center;justify-content:center;gap:10px;margin-top:12px;padding:10px 20px;border:1px solid #c9cdd5;border-radius:26px;background:#fff;color:inherit;font:inherit;font-weight:600;text-decoration:none;cursor:pointer}button:hover,a.button:hover{background:#f4f5f6}button:focus-visible,a:focus-visible{outline:3px solid #2f4fa8;outline-offset:2px}button.plain{border-color:transparent;font-weight:400}ol{margin:20px 0;padding-left:1.3em}li{margin-bottom:14px}code{display:block;margin-top:6px;padding:12px 14px;border-radius:14px;background:#eef0f0;font-size:15px;user-select:all}`;
+const STYLE = `*{box-sizing:border-box}body{margin:0;min-height:100dvh;display:grid;place-items:center;padding:24px;background:#eef0f0;color:#171e32;font:17px/1.6 "Hanken Grotesk","Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif}main{width:min(100%,440px);background:#fff;border-radius:28px;padding:32px 28px;overflow-wrap:anywhere}.brand{font-weight:600;margin:0 0 28px}h1{font-size:28px;line-height:1.3;font-weight:600;margin:0 0 12px;word-break:keep-all}p{margin:0 0 12px}.fine{font-size:15px;color:#5a6172}.after{margin:16px 0 0}.warn{background:#fff1d6;border-radius:14px;padding:12px 16px}form{margin:0}button,a.button{display:flex;width:100%;min-height:52px;align-items:center;justify-content:center;gap:10px;margin-top:12px;padding:10px 20px;border:1px solid #c9cdd5;border-radius:26px;background:#fff;color:inherit;font:inherit;font-weight:600;text-decoration:none;cursor:pointer}button:hover,a.button:hover{background:#f4f5f6}button:focus-visible,a:focus-visible{outline:3px solid #2f4fa8;outline-offset:2px}button.plain{border-color:transparent;font-weight:400}ol{margin:20px 0;padding-left:1.3em}li{margin-bottom:14px}code{display:block;margin-top:6px;padding:12px 14px;border-radius:14px;background:#eef0f0;font-size:15px;user-select:all}`;
 
 export const escapeHtml = (text: string) =>
   text.replace(/[&<>"']/g, (character) => `&#${character.charCodeAt(0)};`);
@@ -86,6 +103,14 @@ export function consentPage(
     <button name="decision" value="approve">${googleMark}${words.continueWithGoogle}</button>
     <button name="decision" value="deny" class="plain">${words.cancel}</button></form>`;
   return page(language, words.allowTitle(app), body, 200, headers);
+}
+
+export function invitedPage(language: Language, signIn: string) {
+  const words = WORDS[language];
+  const body = `<p>${words.invitedText}</p><p class="fine">${words.invitedPrivacy}</p><p class="fine">${words.invitedAge}</p>
+    <a class="button" href="${escapeHtml(signIn)}">${googleMark}${words.signIn}</a>
+    <p class="fine after">${words.invitedBrowser}</p>`;
+  return page(language, words.invitedTitle, body);
 }
 
 export function notInvitedPage(language: Language, headers?: Headers) {

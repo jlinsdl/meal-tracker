@@ -8,7 +8,7 @@ import { appPage } from "./app-page";
 import { randomCode } from "./auth";
 import { connectionFor, SCOPES } from "./connect";
 import { type Attempt, googleAccount, googleSignInUrl, newAttempt } from "./google";
-import { consentPage, failedPage, languageOf, notInvitedPage } from "./pages";
+import { consentPage, failedPage, invitedPage, languageOf, notInvitedPage } from "./pages";
 import { People } from "./people";
 import { isSameOrigin, readCookie, Sessions, writeCookie } from "./sessions";
 
@@ -16,6 +16,7 @@ const LOGIN_COOKIE = "__Host-login";
 const LOGIN_SECONDS = 600;
 /** Marks a sign-in that started on our own page. Others started in an app such as Claude. */
 const WEB = "web.";
+const CODE = /^[\w-]{43}$/;
 
 function redirect(to: string, headers = new Headers()) {
   headers.set("Location", to);
@@ -40,10 +41,15 @@ export async function handleSignIn(request: Request, env: Env): Promise<Response
       return page;
     }
     case "GET /login":
-    case "GET /join":
+    case "GET /join": {
       // Someone who is already in does not have to sign in again. An invite stays unused.
       if (await sessions.find(request)) return redirect("/");
-      return startWebSignIn(env, url.origin, url.searchParams.get("code") ?? "");
+      const code = url.searchParams.get("code") ?? "";
+      if (url.pathname === "/login") return startWebSignIn(env, url.origin, code);
+      // First say what this is: a link that leads straight to a sign-in looks like a trick.
+      const open = CODE.test(code) && (await new People(env.DB).isOpen(code));
+      return open ? invitedPage(language, `/login?code=${code}`) : notInvitedPage(language);
+    }
     case "POST /logout":
       if (!isSameOrigin(request)) return failedPage(language);
       return redirect("/", new Headers({ "Set-Cookie": await sessions.end(request) }));
@@ -62,7 +68,7 @@ export async function handleSignIn(request: Request, env: Env): Promise<Response
 /* On our own page */
 
 async function startWebSignIn(env: Env, origin: string, code: string) {
-  const invite = /^[\w-]{43}$/.test(code) ? code : "";
+  const invite = CODE.test(code) ? code : "";
   const attempt = newAttempt();
   const state = randomCode();
   const cookie = [state, attempt.verifier, attempt.nonce, invite].join(".");

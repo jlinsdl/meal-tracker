@@ -617,6 +617,33 @@ button,
   min-height: 52px;
 }
 
+.invite {
+  display: grid;
+  gap: 12px;
+  margin: 18px 0 14px;
+  padding: 20px;
+  border-radius: var(--radius);
+  background: var(--panel, #ffffff);
+}
+.invite div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.friends h2 {
+  margin-top: 32px;
+}
+.friends .list p {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 72px;
+}
+.friends .list b {
+  display: block;
+}
+
 /* Setup */
 .setup {
   flex: 1;

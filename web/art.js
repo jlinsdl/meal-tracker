@@ -93,6 +93,8 @@ const ICONS = {
   physical: '<path d="M2 12h20M6 7v10M18 7v10M3.5 9.5v5M20.5 9.5v5"/>',
   chat: '<path d="M4 5.5h16v11H12l-4.5 4v-4H4z"/><path d="M8.5 11h7"/>',
   look: '<path d="M12 3a9 9 0 1 0 0 18c1.6 0 2-1 1.5-2.2-.6-1.5.3-2.8 1.9-2.8H18a3 3 0 0 0 3-3C21 7 17 3 12 3z"/><path d="M8 9.5v.01M12.5 7.5v.01M16.5 10v.01M7 13.5v.01"/>',
+  friends:
+    '<circle cx="9" cy="8.5" r="3.5"/><path d="M2.5 20c.7-4.4 3-6 6.5-6s5.8 1.6 6.5 6"/><path d="M18.5 7v6M15.5 10h6"/>',
   back: '<path d="M15 5l-7 7 7 7"/>',
   next: '<path d="M9 5l7 7-7 7"/>',
 };

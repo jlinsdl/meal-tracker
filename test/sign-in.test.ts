@@ -136,10 +136,62 @@ describe("signing in on the page", () => {
     const invite = await new People(env.DB).invite(OWNER);
     const friend = new Browser();
     expect((await signIn(friend, "google-new")).status).toBe(403);
-    expect((await signIn(friend, "google-new", `/join?code=${invite?.code}`)).status).toBe(302);
+    expect((await signIn(friend, "google-new", `/login?code=${invite?.code}`)).status).toBe(302);
     expect(await (await me(friend)).json()).toMatchObject({ goal: null, targets: null });
-    const late = await signIn(new Browser(), "google-late", `/join?code=${invite?.code}`);
+    const late = await signIn(new Browser(), "google-late", `/login?code=${invite?.code}`);
     expect(late.status).toBe(403);
+  });
+
+  it("lets the owner make, see and withdraw links, and tells a friend what they are for", async () => {
+    const owner = new Browser();
+    await signIn(owner, "google-owner");
+    const ask = async (method: string, path = "", headers: Record<string, string> = {}) =>
+      SELF.fetch(`${SITE}/api/v1/invites${path}`, {
+        method,
+        headers: {
+          Cookie: `__Host-session=${owner.cookies.get("__Host-session")}`,
+          Origin: SITE,
+          ...headers,
+        },
+      });
+    const made = await (await ask("POST")).json<{ id: string; link: string }>();
+    expect(made.link).toMatch(
+      /^https:\/\/example\.com\/join\?code=[\w-]{43}&openExternalBrowser=1$/,
+    );
+
+    const friend = new Browser();
+    const welcome = await friend.open(made.link, undefined, { "Accept-Language": "zh-TW" });
+    const html = await welcome.text();
+    expect([welcome.status, html.includes("朋友邀請你使用 snapeat")]).toEqual([200, true]);
+    const next = html.match(/href="(\/login\?code=[\w-]{43})"/)?.[1] ?? "";
+    expect((await signIn(friend, "google-new", next)).status).toBe(302);
+    expect(await (await ask("GET")).json()).toEqual({ waiting: [], joined: 1 });
+    expect((await new Browser().open(made.link)).status).toBe(403); // used
+
+    const second = await (await ask("POST")).json<{ id: string; link: string }>();
+    const list = await (await ask("GET")).json<{ waiting: object[] }>();
+    expect(list.waiting).toEqual([expect.objectContaining({ id: second.id })]);
+    expect(JSON.stringify(list)).not.toContain(new URL(second.link).searchParams.get("code"));
+    expect((await ask("POST", "", { Origin: "https://evil.example" })).status).toBe(403);
+    expect(await (await ask("DELETE", `/${second.id}`)).json()).toEqual({ withdrawn: true });
+    expect((await new Browser().open(second.link)).status).toBe(403);
+    expect((await new Browser().open("/join?code=<script>")).status).toBe(403);
+
+    for (const _ of Array(20)) expect((await ask("POST")).status).toBe(201);
+    expect((await ask("POST")).status).toBe(422);
+  });
+
+  it("lets nobody else invite: not a friend, not an agent with the owner's key", async () => {
+    const member = new Browser();
+    await signIn(member, "google-other");
+    expect((await member.open("/api/v1/invites")).status).toBe(403);
+    for (const method of ["GET", "POST"]) {
+      const response = await SELF.fetch(`${SITE}/api/v1/invites`, {
+        method,
+        headers: { Authorization: `Bearer ${WRITE_KEY}` },
+      });
+      expect(response.status).toBe(403);
+    }
   });
 
   it("refuses an answer meant for another browser", async () => {
@@ -220,7 +272,7 @@ describe("signing in on the page", () => {
       expect(goesTo(await browser.open(path)).href).toBe(`${SITE}/`);
     }
     // The link still works for the friend it was made for.
-    const friend = await signIn(new Browser(), "google-new", `/join?code=${invite?.code}`);
+    const friend = await signIn(new Browser(), "google-new", `/login?code=${invite?.code}`);
     expect(friend.status).toBe(302);
   });
 

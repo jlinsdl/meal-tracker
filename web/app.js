@@ -97,6 +97,9 @@ let mealFrom = "today";
 /* What the records say over a longer time */
 let analysis = null;
 let analysing = null;
+/* The invite links that still work, and the one just made: only its maker ever sees it, once */
+let invites = null;
+let newInvite = null;
 
 const savedTargets = () => byName(account.targets);
 const hasPlan = () => Boolean(account.goal && account.targets);
@@ -264,6 +267,17 @@ async function loadInsights() {
   analysis = latest;
   if (place() === "insights") refresh();
 }
+async function loadInvites() {
+  let latest;
+  try {
+    latest = await call("GET", "invites");
+  } catch {
+    latest = { failed: true };
+  }
+  if (JSON.stringify(latest) === JSON.stringify(invites)) return;
+  invites = latest;
+  if (place() === "friends") refresh();
+}
 function insights() {
   const ready = analysis?.range === view.range;
   if (!ready) loadInsights();
@@ -274,6 +288,7 @@ async function update() {
   if (!account) return;
   if (place().startsWith("day-")) return loadDay(record?.date ?? today());
   if (place() === "insights") return loadInsights();
+  if (place() === "friends") return loadInvites();
   if (!PAGES.includes(place())) return;
   try {
     const latest = await call("GET", "overview");
@@ -308,6 +323,7 @@ function place() {
   }
   if (name === "meal") return findMeal(detail) ? asked : "today";
   if (name === "me" && Object.hasOwn(GROUPS, detail ?? "")) return asked;
+  if (asked === "friends" && account.role === "owner") return asked;
   if (PAGES.includes(asked)) return asked;
   if (!SETUP.includes(asked)) return "today";
   const missing = asked === "plan" || QUESTIONS.includes(asked) ? firstUnanswered() : undefined;
@@ -832,8 +848,28 @@ function mePage(group) {
     ["connect", "chat", t("me.agent"), agent().name ?? t("agent.other")],
     ["look", "look", t("me.look"), t(`style.${style}`)],
   ];
+  if (account.role === "owner")
+    groups.push(["friends", "friends", t("friends.title"), t("friends.make")]);
   return `<section class="wrap narrow block"><h1>${t("me.title")}</h1><ul class="list rows groups">${groups.map(([screen, sign, name, value]) => `<li><a href="#${screen}">${icon(sign)}<span><b>${name}</b><small>${value}</small></span>${icon("next")}</a></li>`).join("")}</ul>
     <form class="row" method="post" action="/logout"><button class="text">${t("me.signOut")}</button></form></section>`;
+}
+
+/* Friends: one link each. Who came in is never shown, only how many. */
+function friendsPage() {
+  if (!invites) loadInvites();
+  const ready = invites && !invites.failed;
+  const day = (moment) => dayText(new Date(moment), { month: "long", day: "numeric" });
+  const fresh = newInvite
+    ? `<div class="invite"><p>${t("friends.ready")}</p><code>${newInvite.link}</code><div><button type="button" class="main" id="${navigator.share ? "shareInvite" : "copyInvite"}">${t(navigator.share ? "friends.share" : "connect.copy")}</button>${navigator.share ? `<button type="button" id="copyInvite">${t("connect.copy")}</button>` : ""}</div></div>`
+    : "";
+  const waiting = (ready ? invites.waiting : []).map(
+    ({ id, created_at, expires_at }) =>
+      `<li><p><span><b>${t("friends.made", day(created_at))}</b><small>${t("friends.until", day(expires_at))}</small></span><button type="button" class="text" id="cancel-${id}" data-cancel="${id}">${t("friends.cancel")}</button></p></li>`,
+  );
+  return `<section class="wrap narrow block friends"><a class="button round" href="#me" aria-label="${t("setup.back")}">${icon("back")}</a><h1>${t("friends.title")}</h1><p class="lead">${t("friends.lead")}</p>${fresh}
+    <button type="button" class="${newInvite ? "" : "main"}" id="invite">${t(newInvite ? "friends.another" : "friends.make")}</button>
+    ${waiting.length ? `<h2>${t("friends.waiting")}</h2><ul class="list">${waiting.join("")}</ul>` : ""}
+    ${invites?.failed ? `<p class="fine">${t("day.failed")}</p>` : ""}${ready && invites.joined ? `<p class="fine">${t("friends.joined", invites.joined)}</p>` : ""}</section>`;
 }
 
 const welcome = () =>
@@ -845,8 +881,12 @@ function draw() {
   // The address names the question on screen, so that answering it does not move the page on.
   if (account) history.replaceState(null, "", `#${screen}`);
   const [page, detail] = screen.split(/-(.*)/);
-  const isPage = PAGES.includes(page) || page === "day";
+  const isPage = PAGES.includes(page) || page === "day" || page === "friends";
   if (page !== "meal") edit = null;
+  if (page !== "friends") {
+    invites = null;
+    newInvite = null;
+  }
   if (isPage) {
     // Anything that was not saved is forgotten.
     draft = newDraft();
@@ -856,11 +896,11 @@ function draw() {
   loadFonts();
   document.documentElement.lang = language === "zh" ? "zh-Hant-TW" : "en";
   document.documentElement.dataset.style = style;
-  // A day looks like the "me" page: a plain list.
-  const kind = page === "day" ? "me" : page;
+  // These look like the "me" page: a plain list.
+  const kind = page === "day" || page === "friends" ? "me" : page;
   document.body.dataset.screen = isPage || screen === "welcome" ? kind : "setup";
   $("header").innerHTML =
-    `<a class="brand" href="#${account && hasPlan() ? "today" : ""}">snapeat</a>${isPage ? `<nav aria-label="${t("nav.label")}">${PAGES.map((name) => `<a id="nav-${name}" href="#${name}"${name === page ? ' aria-current="page"' : ""}>${icon(name)}${t(`nav.${name}`)}</a>`).join("")}</nav>` : ""}<button type="button" class="text" id="language" lang="${language === "zh" ? "en" : "zh-Hant-TW"}">${language === "zh" ? "English" : "中文"}</button>`;
+    `<a class="brand" href="#${account && hasPlan() ? "today" : ""}">snapeat</a>${isPage ? `<nav aria-label="${t("nav.label")}">${PAGES.map((name) => `<a id="nav-${name}" href="#${name}"${name === (page === "friends" ? "me" : page) ? ' aria-current="page"' : ""}>${icon(name)}${t(`nav.${name}`)}</a>`).join("")}</nav>` : ""}<button type="button" class="text" id="language" lang="${language === "zh" ? "en" : "zh-Hant-TW"}">${language === "zh" ? "English" : "中文"}</button>`;
   const pages = {
     welcome,
     today: todayPage,
@@ -869,6 +909,7 @@ function draw() {
     me: mePage,
     day: dayPage,
     meal: mealPage,
+    friends: friendsPage,
   };
   $("app").innerHTML = pages[page]?.(detail) ?? setup(screen);
 }
@@ -934,6 +975,25 @@ async function submit() {
   if (account.profile) cameFrom = screen;
   open(account.profile ? "plan" : SETUP[SETUP.indexOf(screen) + 1]);
 }
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    toast(t("connect.copied"));
+  } catch {
+    toast(t("connect.copyFailed"));
+  }
+}
+async function cancelInvite(id) {
+  try {
+    await call("DELETE", `invites/${id}`);
+    if (newInvite?.id === id) newInvite = null;
+    toast(t("friends.cancelled"));
+    await loadInvites();
+  } catch {
+    toast(t("setup.failed"));
+  }
+  refresh();
+}
 const actions = {
   language() {
     language = language === "zh" ? "en" : "zh";
@@ -970,13 +1030,24 @@ const actions = {
     draft.custom = savedTargets();
     refresh();
   },
-  async copy() {
+  copy: () => copyText(ADDRESS),
+  copyInvite: () => copyText(newInvite.link),
+  async shareInvite() {
     try {
-      await navigator.clipboard.writeText(ADDRESS);
-      toast(t("connect.copied"));
-    } catch {
-      toast(t("connect.copyFailed"));
+      await navigator.share({ text: `${t("friends.message")}\n${newInvite.link}` });
+    } catch (error) {
+      if (error.name !== "AbortError") copyText(newInvite.link); // not merely closed
     }
+  },
+  async invite(button) {
+    button.disabled = true;
+    try {
+      newInvite = await call("POST", "invites");
+      invites = await call("GET", "invites");
+    } catch (error) {
+      toast(t(error.message === "too_many_invites" ? "friends.tooMany" : "setup.failed"));
+    }
+    refresh();
   },
   /** Carbs carry the change, so that the amounts still add up. The person confirms on the plan. */
   accept(button) {
@@ -996,12 +1067,14 @@ document.addEventListener("click", (event) => {
   const button = event.target.closest("button");
   if (!button) return;
   const { add, key, pick: picked, value, day, nutrient, styleName } = button.dataset;
-  const { habit, ask, choose, mark, range, trend, agent: chosen } = button.dataset;
+  const { habit, ask, choose, mark, range, trend, agent: chosen, cancel } = button.dataset;
   if (actions[button.id]) actions[button.id](button);
   else if (styleName) {
     style = styleName;
     savePreferences({ look: style });
     refresh();
+  } else if (cancel) {
+    cancelInvite(cancel);
   } else if (chosen) {
     savePreferences({ agent: chosen });
     refresh();

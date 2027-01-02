@@ -57,6 +57,7 @@ describe("plan", () => {
     await env.DB.prepare("INSERT INTO users (id, created_at) VALUES ('new', '2026-01-01')").run();
     const fresh = account("2026-03-10", "new");
     expect(await fresh.read()).toEqual({
+      role: "member",
       language: "zh",
       look: "orbit",
       agent: "claude",

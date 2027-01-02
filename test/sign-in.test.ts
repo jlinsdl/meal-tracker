@@ -181,6 +181,49 @@ describe("signing in on the page", () => {
     expect((await ask("POST")).status).toBe(422);
   });
 
+  it("makes one code at a time, which only logs meals", async () => {
+    const browser = new Browser();
+    await signIn(browser, "google-other");
+    const codes = (method: string, headers: Record<string, string>) =>
+      SELF.fetch(`${SITE}/api/v1/codes`, { method, headers });
+    const page = {
+      Cookie: `__Host-session=${browser.cookies.get("__Host-session")}`,
+      Origin: SITE,
+    };
+    const make = async () => (await codes("POST", page)).json<{ code: string }>();
+    const use = (code: string, path: string) =>
+      SELF.fetch(`${SITE}${path}`, {
+        method: path === "/mcp" ? "POST" : "GET",
+        headers: {
+          Authorization: `Bearer ${code}`,
+          "Content-Type": "application/json",
+          Accept: "application/json, text/event-stream",
+        },
+        body:
+          path === "/mcp"
+            ? JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} })
+            : undefined,
+      });
+    const first = (await make()).code;
+    expect(first).toMatch(/^snapeat_[\w-]{43}$/);
+    expect(await (await use(first, "/mcp")).text()).toContain("log_meal");
+    // Not the plan, the invites or another code.
+    for (const path of ["/api/v1/me", "/api/v1/invites", "/api/v1/codes"])
+      expect((await use(first, path)).status).toBe(403);
+    expect(await (await me(browser)).json()).toMatchObject({ code_since: expect.any(String) });
+    const { results } = await env.DB.prepare("SELECT * FROM api_keys").all();
+    expect(JSON.stringify(results)).not.toContain(first);
+
+    const second = (await make()).code;
+    expect((await use(first, "/mcp")).status).toBe(401);
+    expect((await use(second, "/mcp")).status).toBe(200);
+    expect((await codes("DELETE", { ...page, Origin: "https://evil.example" })).status).toBe(403);
+    expect((await codes("DELETE", page)).status).toBe(200);
+    expect((await use(second, "/mcp")).status).toBe(401);
+    // Making or ending a code leaves everyone's other keys alone.
+    expect((await use(WRITE_KEY, "/mcp")).status).toBe(200);
+  });
+
   it("lets nobody else invite: not a friend, not an agent with the owner's key", async () => {
     const member = new Browser();
     await signIn(member, "google-other");

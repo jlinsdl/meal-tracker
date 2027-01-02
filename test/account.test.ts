@@ -58,6 +58,7 @@ describe("plan", () => {
     const fresh = account("2026-03-10", "new");
     expect(await fresh.read()).toEqual({
       role: "member",
+      code_since: null,
       language: "zh",
       look: "orbit",
       agent: "claude",

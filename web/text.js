@@ -91,8 +91,41 @@ const zh = {
   "agent.grokbotText": "要有 X 的付費方案。還在測試，不一定連得上。",
   "agent.grokbotSteps":
     "在電腦打開 Grok Bot，選「Connect apps」，拉到最下面選「Add a custom connector」，類型選「Remote HTTPS」，貼上連結",
-  "agent.museText": "只在部分國家開放。還在測試，不一定連得上。",
-  "agent.museSteps": "打開 Muse，跟它說「幫我新增自訂連接器」，貼上連結",
+  "agent.museText": "在 Muse 的 App 或網頁裡設定，WhatsApp 裡不行。還在測試，不一定連得上。",
+  "agent.museSteps": "複製這段話，傳給 Muse",
+  "agent.museMessage": (address) =>
+    `請幫我建立一個自訂連接器，名稱是 snapeat，用來記錄我的飲食。
+
+- 類型：遠端 MCP server
+- 傳輸方式：Streamable HTTP
+- 網址：${address}
+- 驗證：Bearer token，放在 Authorization header。不要用 OAuth，也不需要 Client ID
+- 每個請求都要帶 User-Agent: snapeat-connector/1.0，沒帶會收到 403
+
+請打開安全輸入框跟我要 token，不要叫我貼在對話裡。
+連好後，列出你能用的工具，先不要新增任何紀錄。
+
+之後我傳餐點照片，或說我吃了什麼，就直接用 snapeat 記錄，並照 snapeat 提供的說明回覆我。請把這個用法存起來，以後的對話也一樣。`,
+  "agent.museCode": "回到 Muse。出現安全輸入框時，貼上連接碼。不要貼在對話裡",
+  "agent.museTry":
+    "傳一張餐點照片給 Muse。它問能不能使用 snapeat 時，選允許。這裡的「今天」出現那一餐，就成功了",
+  "agent.museStuck1": "Muse 要你登入，或填 Client ID",
+  "agent.museFix1": "回它：「不用登入，也不用 Client ID，用我的連接碼就好。」",
+  "agent.museStuck2": "沒有出現安全輸入框",
+  "agent.museFix2": "跟它說：「請打開安全輸入框，我要貼 snapeat 的連接碼。」",
+  "agent.museStuck3": "Muse 說連不上",
+  "agent.museFix3": "把第 1 步那段話再傳一次。還是不行，就換一組連接碼，重新貼上。",
+  "agent.museStuck4": "Muse 有回答，但這裡沒有紀錄",
+  "agent.museFix4": "跟它說：「請用 snapeat 連接器記錄這一餐。」",
+  "code.copyMessage": "複製這段話",
+  "code.text": "建立你的連接碼，然後複製。它只會顯示一次，不要傳給別人",
+  "code.make": "建立連接碼",
+  "code.copy": "複製連接碼",
+  "code.since": (day) => `${day}建立過一組。換新的以後，舊的就不能用了。`,
+  "code.again": "換一組連接碼",
+  "code.end": "停用",
+  "code.ended": "已停用，這組連接碼不能用了",
+  "code.stuck": "卡住了？",
   "agent.chatgptText":
     "目前只有商業版和學校版能加，而且只能在電腦的網頁上用。還在測試，不一定連得上。",
   "agent.chatgptSteps": "在電腦打開 ChatGPT 的外掛頁，按「+」，選新增自訂伺服器，貼上連結",
@@ -428,8 +461,44 @@ const en = {
   "agent.grokbotText": "Needs a paid X plan. Still being tested, so it may not connect.",
   "agent.grokbotSteps":
     "On a computer, open Grok Bot and choose Connect apps. At the bottom, choose Add a custom connector, pick Remote HTTPS and paste the link",
-  "agent.museText": "Only in some countries. Still being tested, so it may not connect.",
-  "agent.museSteps": "Open Muse, tell it “Add a custom connector for me”, and paste the link",
+  "agent.museText":
+    "Set this up in the Muse app or on its website, not in WhatsApp. Still being tested, so it may not connect.",
+  "agent.museSteps": "Copy this message and send it to Muse",
+  "agent.museMessage": (address) =>
+    `Please create a custom connector named snapeat, for logging what I eat.
+
+- Type: remote MCP server
+- Transport: Streamable HTTP
+- URL: ${address}
+- Sign-in: Bearer token in the Authorization header. Do not use OAuth. No Client ID is needed
+- Send User-Agent: snapeat-connector/1.0 with every request. Without it the answer is 403
+
+Ask me for the token in your secure prompt, not in the chat.
+Once it is connected, list the tools you can use and do not add any records yet.
+
+From then on, when I send a photo of a meal or say what I ate, log it with snapeat right away and reply the way snapeat's own instructions say. Please remember this for later chats too.`,
+  "agent.museCode":
+    "Go back to Muse. When its secure prompt appears, paste the code there, not in the chat",
+  "agent.museTry":
+    "Send Muse a photo of a meal. If it asks to use snapeat, allow it. When the meal appears under Today here, it works",
+  "agent.museStuck1": "Muse wants you to sign in or asks for a Client ID",
+  "agent.museFix1": "Reply: “No sign-in and no Client ID. Use my connection code.”",
+  "agent.museStuck2": "No secure prompt appears",
+  "agent.museFix2": "Tell it: “Open your secure prompt so I can paste my snapeat code.”",
+  "agent.museStuck3": "Muse says it cannot connect",
+  "agent.museFix3":
+    "Send the message from step 1 again. If that does not help, make a new code and paste that one.",
+  "agent.museStuck4": "Muse answers, but nothing appears here",
+  "agent.museFix4": "Tell it: “Log this meal with the snapeat connector.”",
+  "code.copyMessage": "Copy message",
+  "code.text": "Make your connection code and copy it. It is shown once. Keep it to yourself",
+  "code.make": "Make a code",
+  "code.copy": "Copy code",
+  "code.since": (day) => `You made one on ${day}. A new one ends the old one.`,
+  "code.again": "Make a new code",
+  "code.end": "Turn off",
+  "code.ended": "Turned off. This code no longer works",
+  "code.stuck": "Stuck?",
   "agent.chatgptText":
     "For now only on business and school plans, on a computer. Still being tested, so it may not connect.",
   "agent.chatgptSteps":

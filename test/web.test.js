@@ -37,9 +37,11 @@ describe("page languages", () => {
   });
 
   it("keeps setup terms away from people", () => {
+    // That message is written for the agent. The person only passes it on.
     for (const words of Object.values(TEXT))
       for (const [key, text] of Object.entries(words))
-        expect(String(text), key).not.toMatch(/API|MCP|Bearer|OAuth|金鑰|\btoken/i);
+        if (key !== "agent.museMessage")
+          expect(String(text), key).not.toMatch(/API|MCP|Bearer|OAuth|金鑰|\btoken/i);
   });
 
   it("has words for every problem in both languages", () => {
@@ -129,6 +131,16 @@ describe("choosing an agent", () => {
       const tested = agent === "claude";
       expect(TEXT.zh[`agent.${agent}Text`].includes("還在測試")).toBe(!tested);
       expect(TEXT.en[`agent.${agent}Text`].includes("Still being tested")).toBe(!tested);
+    }
+  });
+
+  it("gives Muse everything it needs in one message", () => {
+    for (const words of Object.values(TEXT)) {
+      const message = words["agent.museMessage"]("https://example.com/mcp");
+      for (const part of ["https://example.com/mcp", "Streamable HTTP", "Bearer token", "OAuth"])
+        expect(message).toContain(part);
+      // Cloudflare turns away programs that go by Python's own default name.
+      expect(message).toContain("User-Agent: snapeat-connector/1.0");
     }
   });
 

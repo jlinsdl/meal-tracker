@@ -188,6 +188,42 @@ describe("signing in on the page", () => {
     expect((await me(browser)).status).toBe(200);
   });
 
+  it("stays signed in for as long as the page is used", async () => {
+    const browser = new Browser();
+    await signIn(browser, "google-owner");
+    const lasts = async () => {
+      const row = await env.DB.prepare("SELECT expires_at FROM sessions").first("expires_at");
+      return Math.round((Date.parse(String(row)) - Date.now()) / 86_400_000);
+    };
+    const renewed = async () => (await browser.open("/")).headers.getSetCookie();
+    expect(await lasts()).toBe(400);
+    expect(await renewed()).toEqual([]); // not on every visit
+
+    const cookie = browser.cookies.get("__Host-session");
+    const soon = new Date(Date.now() + 86_400_000).toISOString();
+    await env.DB.prepare("UPDATE sessions SET expires_at = ?").bind(soon).run();
+    expect(await renewed()).toEqual([
+      `__Host-session=${cookie}; Path=/; Max-Age=34560000; Secure; HttpOnly; SameSite=Lax`,
+    ]);
+    expect(await lasts()).toBe(400);
+
+    await env.DB.prepare("UPDATE sessions SET expires_at = '2026-01-01'").run();
+    expect(await renewed()).toEqual([]);
+    expect((await me(browser)).status).toBe(401);
+  });
+
+  it("does not ask someone who is already in to sign in again", async () => {
+    const invite = await new People(env.DB).invite(OWNER);
+    const browser = new Browser();
+    await signIn(browser, "google-owner");
+    for (const path of ["/login", `/join?code=${invite?.code}`]) {
+      expect(goesTo(await browser.open(path)).href).toBe(`${SITE}/`);
+    }
+    // The link still works for the friend it was made for.
+    const friend = await signIn(new Browser(), "google-new", `/join?code=${invite?.code}`);
+    expect(friend.status).toBe(302);
+  });
+
   it("ends when the time is up or the person is disabled", async () => {
     const browser = new Browser();
     await signIn(browser, "google-other");
